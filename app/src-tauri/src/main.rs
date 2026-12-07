@@ -1,0 +1,345 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use nfreevo_store::coding::CodingUndoManager;
+use nfreevo_store::db::{connect_db, upgrade_project, ProjectLock};
+use nfreevo_store::project::{create_project, update_project_properties, validate_project};
+use nfreevo_store::{analysis, annotations, cases, codebook, documents, folders, view};
+use nfreevo_store::rusqlite::Connection;
+use serde_json::Value;
+use tauri::{Manager, RunEvent, State};
+
+struct Session {
+    conn: Connection,
+    undo: CodingUndoManager,
+    // Released when the session is dropped.
+    _lock: ProjectLock,
+}
+
+#[derive(Default)]
+struct App(Mutex<Option<Session>>);
+
+type Reply = Result<Value, String>;
+
+fn with<T>(
+    app: &State<App>,
+    f: impl FnOnce(&mut Session) -> nfreevo_store::Result<T>,
+) -> Result<T, String> {
+    let mut guard = app.0.lock().map_err(|_| "Status aplikasi rusak. Mulai ulang NFreeVo.".to_string())?;
+    let session = guard.as_mut().ok_or("Belum ada proyek yang dibuka.")?;
+    f(session).map_err(|e| e.to_string())
+}
+
+/// Opens the project. Returns the backup path when an older file was upgraded to the current schema.
+fn open(app: &State<App>, path: &Path) -> Result<Option<String>, String> {
+    // Drop the current session first so its lock file goes away.
+    app.0.lock().map_err(|_| "Status aplikasi rusak.".to_string())?.take();
+    let (ok, detail) = validate_project(path);
+    if !ok {
+        return Err(detail);
+    }
+    let mut lock = ProjectLock::for_project(path);
+    lock.acquire().map_err(|e| e.to_string())?;
+    let conn = connect_db(path).map_err(|e| e.to_string())?;
+    let upgraded = upgrade_project(&conn).map_err(|e| e.to_string())?;
+    *app.0.lock().map_err(|_| "Status aplikasi rusak.".to_string())? =
+        Some(Session { conn, undo: CodingUndoManager::default(), _lock: lock });
+    Ok(upgraded.map(|p| p.to_string_lossy().into_owned()))
+}
+
+/// Snapshot of the open project, with `upgradedBackup` set when `open` upgraded an older file.
+fn opened_snapshot(app: &State<App>, upgraded: Option<String>) -> Reply {
+    let mut snap = with(app, |s| view::snapshot(&s.conn))?;
+    if let (Some(backup), Some(map)) = (upgraded, snap.as_object_mut()) {
+        map.insert("upgradedBackup".to_string(), Value::from(backup));
+    }
+    Ok(snap)
+}
+
+#[tauri::command]
+fn new_project(app: State<App>, path: String, title: String) -> Reply {
+    let path = PathBuf::from(path);
+    if path.exists() {
+        return Err("Berkas dengan nama itu sudah ada. Pakai nama lain, atau pilih Buka proyek.".to_string());
+    }
+    create_project(&path, &title, "", "", false).map_err(|e| e.to_string())?;
+    let upgraded = open(&app, &path)?;
+    opened_snapshot(&app, upgraded)
+}
+
+#[tauri::command]
+fn open_project(app: State<App>, path: String) -> Reply {
+    let upgraded = open(&app, Path::new(&path))?;
+    opened_snapshot(&app, upgraded)
+}
+
+#[tauri::command]
+fn snapshot(app: State<App>) -> Reply {
+    with(&app, |s| view::snapshot(&s.conn))
+}
+
+#[tauri::command]
+fn import_file(app: State<App>, path: String) -> Reply {
+    let raw = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let file_name = Path::new(&path).file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let id = with(&app, |s| view::import_file_bytes(&s.conn, &file_name, &raw, None))?;
+    Ok(Value::from(id))
+}
+
+#[tauri::command]
+fn export_csv(app: State<App>, kind: String, path: String, code_id: Option<i64>) -> Reply {
+    let csv = with(&app, |s| view::export_csv(&s.conn, &kind, code_id))?;
+    std::fs::write(&path, csv).map_err(|e| e.to_string())?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn export_file(app: State<App>, kind: String, format: String, path: String, code_id: Option<i64>) -> Reply {
+    let bytes = with(&app, |s| view::export_file(&s.conn, &kind, &format, code_id))?;
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn document_view(app: State<App>, document_id: i64) -> Reply {
+    with(&app, |s| view::document_view(&s.conn, document_id))
+}
+
+#[tauri::command]
+fn new_code(app: State<App>, name: String, parent_id: Option<i64>) -> Reply {
+    with(&app, |s| view::new_code(&s.conn, &name, parent_id)).map(Value::from)
+}
+
+#[tauri::command]
+fn code_selection(app: State<App>, document_id: i64, code_id: i64, start: i64, end: i64) -> Reply {
+    with(&app, |s| view::code_selection(&s.conn, &mut s.undo, document_id, code_id, start, end))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn uncode_selection(app: State<App>, document_id: i64, code_id: i64, start: i64, end: i64) -> Reply {
+    with(&app, |s| view::uncode_selection(&s.conn, &mut s.undo, document_id, code_id, start, end))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn in_vivo(app: State<App>, document_id: i64, start: i64, end: i64) -> Reply {
+    with(&app, |s| view::in_vivo_selection(&s.conn, &mut s.undo, document_id, start, end))
+}
+
+#[tauri::command]
+fn undo_coding(app: State<App>) -> Reply {
+    with(&app, |s| view::undo_last(&s.conn, &mut s.undo))
+}
+
+#[tauri::command]
+fn references(app: State<App>, code_id: i64) -> Reply {
+    with(&app, |s| view::references_for_code(&s.conn, code_id))
+}
+
+#[tauri::command]
+fn search(app: State<App>, query: String) -> Reply {
+    with(&app, |s| view::search(&s.conn, &query))
+}
+
+#[tauri::command]
+fn default_color() -> String {
+    codebook::DEFAULT_COLOR.to_string()
+}
+
+#[tauri::command]
+fn folder_new(app: State<App>, name: String, parent_id: Option<i64>) -> Reply {
+    with(&app, |s| folders::create_folder(&s.conn, &name, parent_id)).map(Value::from)
+}
+
+#[tauri::command]
+fn folder_rename(app: State<App>, folder_id: i64, name: String) -> Reply {
+    with(&app, |s| folders::rename_folder(&s.conn, folder_id, &name))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn folder_move(app: State<App>, folder_id: i64, parent_id: Option<i64>) -> Reply {
+    with(&app, |s| folders::move_folder(&s.conn, folder_id, parent_id))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn folder_impact(app: State<App>, folder_id: i64) -> Reply {
+    with(&app, |s| view::folder_impact(&s.conn, folder_id))
+}
+
+#[tauri::command]
+fn folder_delete(app: State<App>, folder_id: i64) -> Reply {
+    with(&app, |s| view::folder_delete(&s.conn, folder_id))
+}
+
+#[tauri::command]
+fn document_move(app: State<App>, document_id: i64, folder_id: Option<i64>) -> Reply {
+    with(&app, |s| documents::move_document(&s.conn, document_id, folder_id))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn code_update(app: State<App>, code_id: i64, name: String, color: String) -> Reply {
+    with(&app, |s| view::code_update(&s.conn, code_id, &name, &color))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn code_move(app: State<App>, code_id: i64, parent_id: Option<i64>) -> Reply {
+    with(&app, |s| codebook::move_code(&s.conn, code_id, parent_id))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn code_impact(app: State<App>, code_id: i64) -> Reply {
+    with(&app, |s| view::code_impact(&s.conn, code_id))
+}
+
+#[tauri::command]
+fn code_delete(app: State<App>, code_id: i64) -> Reply {
+    with(&app, |s| view::code_delete(&s.conn, &mut s.undo, code_id))
+}
+
+#[tauri::command]
+fn note_new(app: State<App>, document_id: i64, start: i64, end: i64, body: String) -> Reply {
+    with(&app, |s| view::note_new(&s.conn, document_id, start, end, &body)).map(Value::from)
+}
+
+#[tauri::command]
+fn note_update(app: State<App>, annotation_id: i64, body: String) -> Reply {
+    with(&app, |s| annotations::update_annotation(&s.conn, annotation_id, &body))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn note_delete(app: State<App>, annotation_id: i64) -> Reply {
+    with(&app, |s| view::note_delete(&s.conn, annotation_id))
+}
+
+#[tauri::command]
+fn memo_new(app: State<App>, title: String, body: String, document_id: Option<i64>, code_id: Option<i64>) -> Reply {
+    with(&app, |s| view::memo_new(&s.conn, &title, &body, document_id, code_id)).map(Value::from)
+}
+
+#[tauri::command]
+fn memo_update(app: State<App>, memo_id: i64, title: String, body: String, document_id: Option<i64>, code_id: Option<i64>) -> Reply {
+    with(&app, |s| view::memo_update(&s.conn, memo_id, &title, &body, document_id, code_id))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn memo_delete(app: State<App>, memo_id: i64) -> Reply {
+    with(&app, |s| view::memo_delete(&s.conn, memo_id))
+}
+
+#[tauri::command]
+fn case_new(app: State<App>, name: String, description: String) -> Reply {
+    with(&app, |s| cases::create_case(&s.conn, &name, &description)).map(Value::from)
+}
+
+#[tauri::command]
+fn case_update(app: State<App>, case_id: i64, name: String, description: String, values: Vec<(i64, String)>) -> Reply {
+    with(&app, |s| cases::update_case(&s.conn, case_id, &name, &description, &values))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn case_delete(app: State<App>, case_id: i64) -> Reply {
+    with(&app, |s| view::case_remove(&s.conn, case_id))
+}
+
+#[tauri::command]
+fn case_assign(app: State<App>, document_id: i64, case_id: Option<i64>) -> Reply {
+    with(&app, |s| cases::assign_document(&s.conn, document_id, case_id))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn attribute_new(app: State<App>, name: String) -> Reply {
+    with(&app, |s| cases::create_attribute(&s.conn, &name)).map(Value::from)
+}
+
+#[tauri::command]
+fn attribute_rename(app: State<App>, attribute_id: i64, name: String) -> Reply {
+    with(&app, |s| cases::rename_attribute(&s.conn, attribute_id, &name))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn attribute_delete(app: State<App>, attribute_id: i64) -> Reply {
+    with(&app, |s| view::attribute_remove(&s.conn, attribute_id))
+}
+
+#[tauri::command]
+fn matrix(app: State<App>, include_children: bool) -> Reply {
+    with(&app, |s| view::matrix_json(&s.conn, include_children))
+}
+
+#[tauri::command]
+fn query_run(app: State<App>, op: String, code_a: i64, code_b: i64, distance: i64) -> Reply {
+    with(&app, |s| view::query_json(&s.conn, &op, code_a, code_b, distance))
+}
+
+#[tauri::command]
+fn word_tree(app: State<App>, word: String, document_id: Option<i64>) -> Reply {
+    with(&app, |s| view::word_tree_json(&s.conn, &word, document_id))
+}
+
+#[tauri::command]
+fn export_matrix(app: State<App>, format: String, path: String, include_children: bool) -> Reply {
+    let bytes = with(&app, |s| nfreevo_store::export::matrix_file(&s.conn, &format, include_children))?;
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn frequency(app: State<App>, document_id: i64) -> Reply {
+    with(&app, |s| view::frequency(&s.conn, document_id))
+}
+
+#[tauri::command]
+fn stopword_add(app: State<App>, text: String) -> Reply {
+    with(&app, |s| analysis::add_stopwords(&s.conn, &text)).map(|n| Value::from(n as i64))
+}
+
+#[tauri::command]
+fn stopword_remove(app: State<App>, word: String) -> Reply {
+    with(&app, |s| analysis::remove_stopword(&s.conn, &word))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn project_update(app: State<App>, title: String, researcher: String, description: String) -> Reply {
+    with(&app, |s| update_project_properties(&s.conn, &title, &researcher, &description))?;
+    Ok(Value::Null)
+}
+
+fn main() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(App::default())
+        .invoke_handler(tauri::generate_handler![
+            new_project, open_project, snapshot, import_file, export_csv, export_file, document_view, new_code,
+            code_selection, uncode_selection, in_vivo, undo_coding, references, search, default_color,
+            folder_new, folder_rename, folder_move, folder_impact, folder_delete, document_move,
+            code_update, code_move, code_impact, code_delete,
+            note_new, note_update, note_delete, memo_new, memo_update, memo_delete,
+            case_new, case_update, case_delete, case_assign, attribute_new, attribute_rename, attribute_delete,
+            matrix, query_run, word_tree, export_matrix, frequency, stopword_add, stopword_remove,
+            project_update
+        ])
+        .build(tauri::generate_context!())
+        .expect("NFreeVo gagal dimulai");
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event {
+            // Remove the project lock file on a normal exit.
+            if let Ok(mut guard) = handle.state::<App>().0.lock() {
+                guard.take();
+            }
+        }
+    });
+}

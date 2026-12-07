@@ -1,0 +1,8 @@
+[package]
+name = "nfreevo-core"
+version = "0.9.0"
+edition = "2021"
+description = "Offsets, intervals, search, word frequency, and text normalization for NFreeVo"
+
+[dependencies]
+unicode-normalization = "0.1"
