@@ -140,6 +140,16 @@ fn references(app: State<App>, code_id: i64) -> Reply {
 }
 
 #[tauri::command]
+fn coding_context(app: State<App>, document_id: i64, start: i64, end: i64, code_id: Option<i64>) -> Reply {
+    with(&app, |s| view::coding_context(&s.conn, document_id, start, end, code_id))
+}
+
+#[tauri::command]
+fn history_list(app: State<App>, filter: Value) -> Reply {
+    with(&app, |s| view::history_list(&s.conn, &filter))
+}
+
+#[tauri::command]
 fn search(app: State<App>, query: String) -> Reply {
     with(&app, |s| view::search(&s.conn, &query))
 }
@@ -330,7 +340,7 @@ fn main() {
             note_new, note_update, note_delete, memo_new, memo_update, memo_delete,
             case_new, case_update, case_delete, case_assign, attribute_new, attribute_rename, attribute_delete,
             matrix, query_run, word_tree, export_matrix, frequency, stopword_add, stopword_remove,
-            project_update
+            project_update, coding_context, history_list
         ])
         .build(tauri::generate_context!())
         .expect("NFreeVo gagal dimulai");

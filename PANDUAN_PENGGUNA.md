@@ -14,6 +14,19 @@ NFreeVo membantu mengkode teks wawancara, catatan lapangan, atau dokumen lain, l
 - Sub-kode: centang "Jadikan sub-kode dari kode terpilih" sebelum menambah.
 - Klik kode untuk melihat semua kutipannya. Klik kutipan untuk melompat ke teksnya.
 
+## Coding Stripes
+- Saat dokumen dibuka, lajur **Coding Stripes** muncul di sisi kiri teks. Setiap lajur warna mewakili satu kode yang digunakan pada dokumen tersebut.
+- Jika satu bagian teks memiliki beberapa kode, setiap kode mendapat lajur tersendiri; teks juga tetap diberi penanda multi-kode. Nama kode ditampilkan pada tombol filter di atas dokumen, jadi warna bukan satu-satunya pembeda.
+- Pilih nama kode pada filter untuk menampilkan stripe kode tersebut saja. Pilih **Semua kode** untuk kembali menampilkan seluruh stripe.
+- Klik stripe untuk memilih kode terkait dan menavigasi ke kutipan. Tindakan ini hanya navigasi; tidak menambah, menghapus, atau mengubah coding.
+- Posisi stripe mengikuti baris teks dan menyesuaikan saat ukuran jendela berubah atau dokumen digulir.
+
+## Konteks kutipan
+Klik kutipan di daftar Kutipan atau klik stripe untuk melihat konteksnya di panel Konteks kutipan. Panel menampilkan kutipan dengan teks di sekitarnya, sumber dokumen, kasus, semua kode pada rentang itu, anotasi pada rentang itu, dan memo terkait. Klik nama kode untuk memfokuskannya, atau klik Tampilkan di dokumen untuk menyorot kutipan.
+
+## Riwayat penelitian
+Tombol Riwayat di bagian atas membuka daftar perubahan yang berhasil disimpan, dari yang terbaru. Filter objek, filter aktivitas, dan kolom cari membantu menyempitkan daftar. Tombol Buka kutipan, Buka dokumen, dan Buka kode membawa Anda ke objek terkait selama objek itu masih ada. Riwayat tidak dapat diubah atau dihapus dari aplikasi, dan tidak menyalin isi dokumen, memo, atau anotasi. Proyek lama mulai tercatat sejak dibuka di versi ini.
+
 ## Mengelola
 - **Folder dan kasus**: kelompokkan dokumen. Satu dokumen bisa dimasukkan ke satu kasus (mis. satu narasumber) dengan atribut seperti usia atau kelas.
 - **Anotasi**: komentar pada bagian teks. **Memo**: catatan bebas, bisa dikaitkan ke dokumen atau kode.

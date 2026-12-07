@@ -39,6 +39,21 @@ fn rejects_bad_range() {
     assert!(add_coding(&c, d, k, 0, 999).is_err());
 }
 
+
+#[test]
+fn coding_operations_reject_missing_targets() {
+    let (_d, c) = project();
+    let d = doc(&c, TEXT);
+    let k = create_code(&c, "minat", None, "", "#8B7BA8").unwrap();
+
+    assert!(add_coding(&c, d, i64::MAX, 0, 1).is_err());
+    assert!(add_coding(&c, i64::MAX, k, 0, 1).is_err());
+    assert!(uncode(&c, d, i64::MAX, 0, 1).is_err());
+    assert!(uncode(&c, i64::MAX, k, 0, 1).is_err());
+    assert!(uncode(&c, d, k, 0, TEXT.chars().count() as i64 + 1).is_err());
+    assert!(get_references(&c, None, Some(d)).unwrap().is_empty());
+}
+
 #[test]
 fn in_vivo_reuses_code_ignoring_case() {
     let (_d, c) = project();

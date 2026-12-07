@@ -14,20 +14,25 @@ use serde_json::{json, Value};
 use crate::analysis::{coding_frequency, custom_stopwords, document_word_frequency, get_references, search_documents};
 use crate::annotations::{create_annotation, delete_annotation, list_annotations};
 use crate::cases::{case_documents, case_values, delete_attribute, delete_case, list_attributes, list_cases};
-use crate::codebook::{code_delete_impact, create_code, delete_code, list_codes, rename_code, DEFAULT_COLOR};
-use crate::coding::{add_coding, code_in_vivo, uncode, CodingUndoManager};
+use crate::codebook::{code_delete_impact, code_path, create_code, delete_code, list_codes, rename_code, DEFAULT_COLOR};
+use crate::coding::{add_coding, code_in_vivo, overlapping_codes, uncode, CodingUndoManager};
 use crate::documents::{add_document, get_content, list_documents, NewDocument};
 use crate::error::{invalid, query_all, row_exists, Error, Result};
 use crate::db::{backup_database, list_backups, prune_backups};
 use crate::export::{codebook_csv, codebook_xlsx, references_csv, references_docx, references_xlsx};
 use crate::import::{docx_text, pdf_text};
 use crate::folders::{delete_folder, folder_delete_impact, list_folders};
+use crate::history::{list_events, HistoryFilter, DEFAULT_LIMIT};
 use crate::memos::{create_memo, delete_memo, list_memos, update_memo, MemoFields};
 use crate::project::{get_project_properties, warn_if_cloud_synced};
 use crate::query::{code_document_matrix, run_query};
 
 const SEARCH_LIMIT: usize = 200;
 const WORD_LIMIT: usize = 30;
+/// Characters of text shown on each side of a quote in the context panel.
+const CONTEXT_CHARS: usize = 200;
+/// A quote longer than this is shortened in the context panel; the document keeps all of it.
+const QUOTE_MAX_CHARS: usize = 2000;
 /// Newest automatic backups kept next to the project file.
 const BACKUPS_KEPT: usize = 20;
 
@@ -101,15 +106,22 @@ fn cases_json(conn: &Connection) -> Result<Vec<Value>> {
 pub fn document_view(conn: &Connection, document_id: i64) -> Result<Value> {
     let content = get_content(conn, document_id)?;
     let map = OffsetMap::new(&content);
-    let rows: Vec<(i64, i64, i64, i64)> = query_all(
+    // One joined query supplies all stripe metadata; the frontend must not issue
+    // one request per coding or infer code identity from presentation order.
+    let rows: Vec<(i64, i64, i64, i64, String, String, Option<i64>)> = query_all(
         conn,
-        "SELECT id,code_id,start_index,end_index FROM coding WHERE document_id=?1 ORDER BY start_index,end_index",
+        "SELECT coding.id,coding.code_id,coding.start_index,coding.end_index,code.name,code.color,code.parent_id \
+         FROM coding JOIN code ON code.id=coding.code_id \
+         WHERE coding.document_id=?1 ORDER BY coding.start_index,coding.end_index,coding.id",
         [document_id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
     )?;
     let mut codings = Vec::with_capacity(rows.len());
-    for (id, code_id, s, e) in rows {
-        codings.push(json!({"id": id, "codeId": code_id, "start": to_u16(&map, s)?, "end": to_u16(&map, e)?}));
+    for (id, code_id, s, e, code_name, color, parent_id) in rows {
+        codings.push(json!({
+            "id": id, "codeId": code_id, "start": to_u16(&map, s)?, "end": to_u16(&map, e)?,
+            "codeName": code_name, "color": color, "parentId": parent_id
+        }));
     }
     let mut annotations = Vec::new();
     for a in list_annotations(conn, document_id)? {
@@ -410,4 +422,133 @@ pub fn word_tree_json(conn: &Connection, word: &str, document_id: Option<i64>) -
         "before": tree.before.iter().map(node_json).collect::<Vec<_>>(),
         "after": tree.after.iter().map(node_json).collect::<Vec<_>>(),
     }))
+}
+
+fn text_slice(chars: &[char], from: usize, to: usize) -> String {
+    chars[from..to].iter().collect()
+}
+
+/// Everything the context panel shows for one quote: the quote with the text around
+/// it, where it comes from, the codes on the same range, and related notes.
+/// `start` and `end` are UTF-16 offsets; `code_id` marks the code the user came from.
+pub fn coding_context(conn: &Connection, document_id: i64, start: i64, end: i64, code_id: Option<i64>) -> Result<Value> {
+    let content = get_content(conn, document_id)?;
+    let map = OffsetMap::new(&content);
+    let (s, e) = (to_cp(&map, start)?, to_cp(&map, end)?);
+    let chars: Vec<char> = content.chars().collect();
+    if s < 0 || e <= s || e as usize > chars.len() {
+        return invalid("Rentang kutipan tidak valid.");
+    }
+    let (s_us, e_us) = (s as usize, e as usize);
+    let shown_end = e_us.min(s_us + QUOTE_MAX_CHARS);
+    let from = s_us.saturating_sub(CONTEXT_CHARS);
+    let to = (shown_end + CONTEXT_CHARS).min(chars.len());
+
+    let (document_name, source_format, original_name): (String, String, String) = conn
+        .query_row("SELECT name,source_format,original_name FROM document WHERE id=?1", [document_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?;
+    let folders: Vec<String> = query_all(
+        conn,
+        "WITH RECURSIVE up(id,parent_id,name,depth) AS (
+             SELECT f.id,f.parent_id,f.name,0 FROM folder f JOIN document d ON d.folder_id=f.id WHERE d.id=?1
+             UNION ALL
+             SELECT f.id,f.parent_id,f.name,up.depth+1 FROM folder f JOIN up ON f.id=up.parent_id
+         ) SELECT name FROM up ORDER BY depth DESC",
+        [document_id],
+        |r| r.get(0),
+    )?;
+    let case_name: Option<String> = query_all(
+        conn,
+        "SELECT c.name FROM case_document cd JOIN research_case c ON c.id=cd.case_id WHERE cd.document_id=?1",
+        [document_id],
+        |r| r.get(0),
+    )?
+    .into_iter()
+    .next();
+
+    let colors: HashMap<i64, String> = list_codes(conn)?.into_iter().map(|c| (c.id, c.color)).collect();
+    let mut codes = Vec::new();
+    for (id, name, _parent) in overlapping_codes(conn, document_id, s, e)? {
+        codes.push(json!({
+            "id": id, "name": name, "path": code_path(conn, id)?,
+            "color": colors.get(&id).cloned().unwrap_or_default(), "focus": code_id == Some(id)
+        }));
+    }
+
+    let mut annotations = Vec::new();
+    for a in list_annotations(conn, document_id)? {
+        if a.start_index < e && a.end_index > s {
+            annotations.push(json!({
+                "id": a.id, "body": a.body, "start": to_u16(&map, a.start_index)?, "end": to_u16(&map, a.end_index)?
+            }));
+        }
+    }
+
+    let memos: Vec<(i64, String, Option<i64>, Option<i64>)> = query_all(
+        conn,
+        "SELECT id,title,document_id,code_id FROM memo WHERE document_id=?1 OR code_id=?2 ORDER BY updated_at DESC,id DESC",
+        rusqlite::params![document_id, code_id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )?;
+    let memos: Vec<Value> = memos
+        .into_iter()
+        .map(|(id, title, doc, code)| json!({ "id": id, "title": title, "linkedToDocument": doc.is_some(), "linkedToCode": code.is_some() }))
+        .collect();
+
+    Ok(json!({
+        "documentId": document_id, "documentName": document_name, "sourceFormat": source_format,
+        "originalName": original_name, "folderPath": folders, "caseName": case_name,
+        "start": start, "end": end,
+        "before": text_slice(&chars, from, s_us),
+        "quote": text_slice(&chars, s_us, shown_end),
+        "after": text_slice(&chars, shown_end, to),
+        "hasMoreBefore": from > 0, "hasMoreAfter": to < chars.len(), "quoteShortened": shown_end < e_us,
+        "codes": codes, "annotations": annotations, "memos": memos
+    }))
+}
+
+fn filter_text(filter: &Value, key: &str) -> Option<String> {
+    filter.get(key).and_then(Value::as_str).map(str::to_string)
+}
+
+/// One page of research history, newest first. `filter` may hold `objectType`, `kind`,
+/// `documentId`, `codeId`, `text`, `beforeId`, and `limit`. Returns `{events, hasMore}`.
+pub fn history_list(conn: &Connection, filter: &Value) -> Result<Value> {
+    let limit = filter.get("limit").and_then(Value::as_i64).unwrap_or(DEFAULT_LIMIT).clamp(1, crate::history::MAX_LIMIT - 1);
+    let query = HistoryFilter {
+        object_type: filter_text(filter, "objectType"),
+        kind: filter_text(filter, "kind"),
+        document_id: filter.get("documentId").and_then(Value::as_i64),
+        code_id: filter.get("codeId").and_then(Value::as_i64),
+        text: filter_text(filter, "text"),
+        before_id: filter.get("beforeId").and_then(Value::as_i64),
+        // One extra row tells whether another page exists.
+        limit: Some(limit + 1),
+    };
+    let mut rows = list_events(conn, &query)?;
+    let has_more = rows.len() as i64 > limit;
+    rows.truncate(limit as usize);
+
+    let mut maps: HashMap<i64, Option<OffsetMap>> = HashMap::new();
+    let mut events = Vec::with_capacity(rows.len());
+    for r in rows {
+        let (mut start, mut end) = (Value::Null, Value::Null);
+        if let (true, Some(doc), Some(s), Some(e)) = (r.document_exists, r.document_id, r.start_index, r.end_index) {
+            let map = maps.entry(doc).or_insert_with(|| get_content(conn, doc).ok().map(|c| OffsetMap::new(&c)));
+            if let Some(map) = map.as_ref() {
+                // A range that cannot be mapped is shown without navigation instead of failing the page.
+                if let (Ok(a), Ok(b)) = (to_u16(map, s), to_u16(map, e)) {
+                    start = Value::from(a);
+                    end = Value::from(b);
+                }
+            }
+        }
+        events.push(json!({
+            "id": r.id, "at": r.occurred_at, "kind": r.kind, "objectType": r.object_type, "objectId": r.object_id,
+            "label": r.object_label, "summary": r.summary, "documentId": r.document_id, "codeId": r.code_id,
+            "start": start, "end": end, "documentExists": r.document_exists, "codeExists": r.code_exists
+        }));
+    }
+    Ok(json!({ "events": events, "hasMore": has_more }))
 }

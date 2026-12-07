@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use crate::codebook::create_code;
 use crate::error::{invalid, query_all, row_exists, Result};
+use crate::history::{record_coding, record_coding_undo};
 
 fn code_ranges(conn: &Connection, document_id: i64, code_id: i64) -> Result<Vec<Interval>> {
     query_all(
@@ -15,8 +16,15 @@ fn code_ranges(conn: &Connection, document_id: i64, code_id: i64) -> Result<Vec<
     )
 }
 
-/// Replaces all ranges of one code in one document, atomically.
-fn replace_ranges(conn: &Connection, document_id: i64, code_id: i64, ranges: &[Interval]) -> Result<()> {
+/// Replaces all ranges of one code in one document, atomically. `event` is the
+/// history event `(kind, start, end)` written in the same transaction.
+fn replace_ranges(
+    conn: &Connection,
+    document_id: i64,
+    code_id: i64,
+    ranges: &[Interval],
+    event: (&str, i64, i64),
+) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     tx.execute("DELETE FROM coding WHERE document_id=?1 AND code_id=?2", [document_id, code_id])?;
     for &(start, end) in ranges {
@@ -25,6 +33,7 @@ fn replace_ranges(conn: &Connection, document_id: i64, code_id: i64, ranges: &[I
             [document_id, code_id, start, end],
         )?;
     }
+    record_coding(&tx, event.0, document_id, code_id, event.1, event.2)?;
     tx.commit()?;
     Ok(())
 }
@@ -34,24 +43,46 @@ pub fn add_coding(conn: &Connection, document_id: i64, code_id: i64, start: i64,
     let length: Option<i64> = conn
         .query_row("SELECT content_length FROM document WHERE id=?1", [document_id], |r| r.get(0))
         .optional()?;
-    let Some(length) = length.filter(|_| row_exists(conn, "code", code_id).unwrap_or(false)) else {
-        return invalid("Dokumen atau kode tidak ditemukan.");
+    let Some(length) = length else {
+        return invalid("Dokumen tidak ditemukan.");
     };
+    if !row_exists(conn, "code", code_id)? {
+        return invalid("Kode tidak ditemukan.");
+    }
     if start < 0 || end <= start || end > length {
         return invalid("Rentang seleksi tidak valid.");
     }
-    let mut ranges = code_ranges(conn, document_id, code_id)?;
+    let before = merge_intervals(code_ranges(conn, document_id, code_id)?);
+    let mut ranges = before.clone();
     ranges.push((start, end));
-    replace_ranges(conn, document_id, code_id, &merge_intervals(ranges))
+    let after = merge_intervals(ranges);
+    // Coding text that the code already covers changes nothing and leaves no history.
+    if after == before {
+        return Ok(());
+    }
+    replace_ranges(conn, document_id, code_id, &after, ("coding.add", start, end))
 }
 
 /// Removes `[start, end)` from the code's ranges, splitting ranges that straddle it.
 pub fn uncode(conn: &Connection, document_id: i64, code_id: i64, start: i64, end: i64) -> Result<()> {
-    if end <= start || start < 0 {
+    let length: Option<i64> = conn
+        .query_row("SELECT content_length FROM document WHERE id=?1", [document_id], |r| r.get(0))
+        .optional()?;
+    let Some(length) = length else {
+        return invalid("Dokumen tidak ditemukan.");
+    };
+    if !row_exists(conn, "code", code_id)? {
+        return invalid("Kode tidak ditemukan.");
+    }
+    if start < 0 || end <= start || end > length {
         return invalid("Rentang uncode tidak valid.");
     }
-    let remaining = subtract_interval(&code_ranges(conn, document_id, code_id)?, start, end);
-    replace_ranges(conn, document_id, code_id, &merge_intervals(remaining))
+    let before = merge_intervals(code_ranges(conn, document_id, code_id)?);
+    let after = merge_intervals(subtract_interval(&before, start, end));
+    if after == before {
+        return Ok(());
+    }
+    replace_ranges(conn, document_id, code_id, &after, ("coding.remove", start, end))
 }
 
 /// Codes `[start, end)` with a top-level code named after the selected text.

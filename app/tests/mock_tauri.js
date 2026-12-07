@@ -4,7 +4,8 @@
     folders: [], documents: [{ id: 1, folderId: null, name: "wawancara", format: "txt" }],
     codes: [{ id: 1, parentId: null, name: "minuman", color: "#8B7BA8", description: "" },
             { id: 2, parentId: 1, name: "kopi", color: "#8B7BA8", description: "" }],
-    codings: [{ id: 1, documentId: 1, codeId: 1, start: 0, end: 4 }, { id: 2, documentId: 1, codeId: 2, start: 5, end: 10 }],
+    // Two codes on the same range exercise overlap and multi-code rendering.
+    codings: [{ id: 1, documentId: 1, codeId: 1, start: 0, end: 4 }, { id: 2, documentId: 1, codeId: 2, start: 0, end: 4 }],
     project: { title: "uji", researcher: "", description: "", createdAt: "2026-12-06 10:00:00", updatedAt: "2026-12-06 10:00:00", backups: 0, backupsKept: 20 }, notes: [], memos: [], cases: [], attributes: [], stopwords: [], text: "kopi pahit kopi manis", next: 10, calls: [], dialogs: { save: "C:/p/uji.qdaproj", open: null },
   };
   window.__db = db;
@@ -22,7 +23,7 @@
   });
   const h = {
     new_project: () => snap(), snapshot: () => snap(), references: () => [],
-    document_view: () => ({ documentId: 1, content: db.text, annotations: db.notes.map((n) => ({ ...n })), codings: db.codings.map((g) => ({ id: g.id, codeId: g.codeId, start: g.start, end: g.end })) }),
+    document_view: () => ({ documentId: 1, content: db.text, annotations: db.notes.map((n) => ({ ...n })), codings: db.codings.map((g) => { const c = db.codes.find((x) => x.id === g.codeId) || {}; return { id: g.id, codeId: g.codeId, start: g.start, end: g.end, codeName: c.name, color: c.color, parentId: c.parentId }; }) }),
     project_update: ({ title, researcher, description }) => { if (!title.trim()) throw "Judul proyek wajib diisi."; Object.assign(db.project, { title: title.trim(), researcher, description }); return null; },
     note_new: ({ start, end, body }) => { if (!body.trim()) throw "Isi anotasi tidak boleh kosong."; db.notes.push({ id: ++db.next, start, end, body: body.trim() }); return db.next; },
     note_update: ({ annotationId, body }) => { db.notes.find((n) => n.id === annotationId).body = body; return null; },
@@ -97,6 +98,27 @@
     code_move: ({ codeId, parentId }) => { db.codes.find((c) => c.id === codeId).parentId = parentId; return null; },
     code_impact: ({ codeId }) => { const ids = branch(codeId), g = db.codings.filter((x) => ids.includes(x.codeId)); return { name: db.codes.find((c) => c.id === codeId).name, subcodes: ids.length - 1, references: g.length, documents: new Set(g.map((x) => x.documentId)).size }; },
     code_delete: ({ codeId }) => { const ids = branch(codeId); db.codes = db.codes.filter((c) => !ids.includes(c.id)); db.codings = db.codings.filter((g) => !ids.includes(g.codeId)); return { backup: "C:/p/uji.qdaproj.2.bak" }; },
+    coding_context: ({ documentId, start, end, codeId }) => {
+      if (end <= start || end > db.text.length) throw "Rentang kutipan tidak valid.";
+      const path = (c) => { const n = []; for (let x = c; x; x = db.codes.find((y) => y.id === x.parentId)) n.unshift(x.name); return n.join(" / "); };
+      const codes = db.codes.filter((c) => db.codings.some((g) => g.codeId === c.id && g.start < end && g.end > start))
+        .map((c) => ({ id: c.id, name: c.name, path: path(c), color: c.color, focus: c.id === codeId }));
+      return {
+        documentId, documentName: "wawancara", sourceFormat: "txt", originalName: "wawancara.txt", folderPath: ["Wawancara 1"], caseName: null, start, end,
+        before: db.text.slice(Math.max(0, start - 200), start), quote: db.text.slice(start, end), after: db.text.slice(end, end + 200),
+        hasMoreBefore: start > 200, hasMoreAfter: end + 200 < db.text.length, quoteShortened: false, codes,
+        annotations: db.notes.filter((n) => n.start < end && n.end > start).map((n) => ({ id: n.id, body: n.body, start: n.start, end: n.end })),
+        memos: db.memos.filter((m) => m.documentId === documentId || (codeId != null && m.codeId === codeId)).map((m) => ({ id: m.id, title: m.title, linkedToDocument: m.documentId != null, linkedToCode: m.codeId != null })),
+      };
+    },
+    history_list: ({ filter }) => {
+      const f = filter || {};
+      const lim = f.limit || 100;
+      const rows = (db.events || []).filter((e) => (!f.objectType || e.objectType === f.objectType) && (!f.kind || e.kind === f.kind)
+        && (!f.text || (e.label + " " + e.summary).toLowerCase().includes(f.text.toLowerCase())) && (f.beforeId == null || e.id < f.beforeId))
+        .sort((a, b) => b.id - a.id);
+      return { events: rows.slice(0, lim), hasMore: rows.length > lim };
+    },
     export_file: (a) => { (db.exports = db.exports || []).push(a); return null; },
     export_csv: (a) => { (db.exports = db.exports || []).push(a); return null; },
   };

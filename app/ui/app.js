@@ -4,8 +4,11 @@
   const L = window.NFV;
   const $ = (id) => document.getElementById(id);
   const reader = $("reader");
+  const readerShell = $("reader-shell");
+  const stripeGutter = $("stripe-gutter");
+  let stripeResizeObserver = null;
 
-  const st = { snap: null, docId: null, folderId: null, freq: null, cloudDismissed: false, view: null, codeId: null, sel: null, refs: [], hits: null, busy: false };
+  const st = { snap: null, docId: null, folderId: null, freq: null, cloudDismissed: false, view: null, codeId: null, sel: null, refs: [], hits: null, busy: false, ctx: null, ctxArgs: null };
 
   function say(text, isError) {
     const el = $("msg");
@@ -37,7 +40,7 @@
 
   function renderHeader() {
     $("project-title").textContent = hasProject() ? st.snap.project.title : "Belum ada proyek";
-    for (const id of ["btn-import", "search-q", "search-go", "code-name", "code-add", "code-sub", "stop-q", "stop-add", "btn-props", "memo-new", "case-new", "attr-new", "btn-analysis"]) {
+    for (const id of ["btn-import", "search-q", "search-go", "code-name", "code-add", "code-sub", "stop-q", "stop-add", "btn-props", "memo-new", "case-new", "attr-new", "btn-analysis", "btn-history"]) {
       $(id).disabled = !hasProject();
     }
     $("cloud-warn").hidden = !(hasProject() && st.snap.project.cloud && !st.cloudDismissed);
@@ -115,8 +118,74 @@
     if (st.codeId == null) return void box.appendChild(el("p", "empty-note", "Pilih kode untuk melihat kutipannya."));
     if (!st.refs.length) return void box.appendChild(el("p", "empty-note", "Kode ini belum dipakai."));
     for (const r of st.refs) {
-      box.appendChild(snippetButton(r.documentName, r.quote, () => goTo(r.documentId, r.start, r.end)));
+      box.appendChild(snippetButton(r.documentName, r.quote, () => {
+        goTo(r.documentId, r.start, r.end);
+        loadContext(r.documentId, r.start, r.end, st.codeId);
+      }));
     }
+  }
+
+  // ---------- quote context ----------
+  async function loadContext(documentId, start, end, codeId) {
+    st.ctxArgs = { documentId, start, end, codeId: codeId == null ? null : codeId };
+    const r = await call("coding_context", st.ctxArgs);
+    st.ctx = r.ok ? r.v : null;
+    if (!r.ok) st.ctxArgs = null;
+    renderContext();
+  }
+
+  // Runs after every data change. A quote whose document is gone just clears the panel.
+  async function refreshContext() {
+    if (!st.ctxArgs) return;
+    try {
+      st.ctx = await invoke("coding_context", st.ctxArgs);
+    } catch (_) {
+      st.ctx = null;
+      st.ctxArgs = null;
+    }
+  }
+
+  function renderContext() {
+    const box = $("ctx");
+    box.replaceChildren();
+    const c = st.ctx;
+    if (!c) return void box.appendChild(el("p", "empty-note", "Pilih kutipan untuk melihat konteksnya."));
+    const where = c.folderPath.concat([c.documentName]).join(" / ");
+    box.appendChild(el("p", "ctx-source", "Sumber: " + where + " (" + c.sourceFormat.toUpperCase() + ", berkas " + c.originalName + ")"));
+    if (c.caseName) box.appendChild(el("p", "ctx-source", "Kasus: " + c.caseName));
+    const text = el("p", "ctx-text");
+    text.append(
+      el("span", "ctx-around", (c.hasMoreBefore ? "... " : "") + c.before),
+      el("mark", "ctx-quote", c.quote),
+      el("span", "ctx-around", c.after + (c.hasMoreAfter ? " ..." : "")),
+    );
+    box.appendChild(text);
+    if (c.quoteShortened) box.appendChild(el("p", "empty-note", "Kutipan panjang, hanya awalnya yang ditampilkan."));
+    const show = el("button", "", "Tampilkan di dokumen");
+    show.type = "button";
+    show.addEventListener("click", () => goTo(c.documentId, c.start, c.end));
+    box.appendChild(show);
+
+    box.appendChild(el("h3", "", "Kode pada rentang ini"));
+    for (const k of c.codes) {
+      const b = el("button", "item");
+      b.type = "button";
+      if (k.focus) b.setAttribute("aria-current", "true");
+      const sw = el("span", "swatch");
+      sw.style.background = k.color;
+      b.append(sw, el("span", "name", k.path));
+      b.addEventListener("click", () => showCode(k.id));
+      box.appendChild(b);
+    }
+    if (!c.codes.length) box.appendChild(el("p", "empty-note", "Tidak ada kode pada rentang ini."));
+
+    box.appendChild(el("h3", "", "Anotasi pada rentang ini"));
+    for (const a of c.annotations) box.appendChild(snippetButton("Anotasi", a.body, () => goTo(c.documentId, a.start, a.end)));
+    if (!c.annotations.length) box.appendChild(el("p", "empty-note", "Tidak ada anotasi."));
+
+    box.appendChild(el("h3", "", "Memo terkait"));
+    for (const m of c.memos) box.appendChild(el("p", "ctx-memo", m.title + (m.linkedToCode ? " (memo kode)" : " (memo dokumen)")));
+    if (!c.memos.length) box.appendChild(el("p", "empty-note", "Tidak ada memo terkait."));
   }
 
   function renderHits() {
@@ -129,18 +198,122 @@
     }
   }
 
+  function renderStripeControls() {
+    const box = $("stripe-controls");
+    box.replaceChildren();
+    box.hidden = st.docId == null || !st.view;
+    if (box.hidden) return;
+    const used = new Set(st.view.codings.map((c) => c.codeId));
+    const codes = L.orderTree(st.snap ? st.snap.codes : []).filter((c) => used.has(c.id));
+    const all = smallButton("Semua kode", "Tampilkan semua Coding Stripes", () => {
+      if (st.codeId == null) return;
+      st.codeId = null;
+      refreshRefs().then(() => { renderCodes(); renderRefs(); renderStripeControls(); renderStripeGeometry(); });
+    });
+    all.setAttribute("aria-pressed", String(st.codeId == null));
+    box.appendChild(all);
+    for (const c of codes) {
+      const b = smallButton(c.name, "Filter Coding Stripes: " + c.name, () => selectCode(c.id));
+      b.setAttribute("aria-pressed", String(st.codeId === c.id));
+      b.style.paddingLeft = (9 + c.depth * 10) + "px";
+      const sw = el("span", "swatch");
+      sw.style.backgroundColor = c.color;
+      b.prepend(sw);
+      box.appendChild(b);
+    }
+    if (!codes.length) box.appendChild(el("span", "empty-note", "Belum ada coding pada dokumen ini."));
+  }
+
+  function readerTextNodes() {
+    const nodes = [];
+    const walker = document.createTreeWalker(reader, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    return nodes;
+  }
+
+  function rangeForOffsets(nodes, locate, start, end) {
+    const a = locate(start), b = locate(end);
+    if (!a || !b || !nodes.length) return null;
+    const range = document.createRange();
+    range.setStart(nodes[a.index], a.offset);
+    range.setEnd(nodes[b.index], b.offset);
+    return range;
+  }
+
+  function renderStripeGeometry() {
+    stripeGutter.replaceChildren();
+    if (st.docId == null || !st.view || !st.view.content.length) {
+      readerShell.style.setProperty("--stripe-width", "48px");
+      stripeGutter.style.width = "auto";
+      return;
+    }
+    const codings = st.view.codings.filter((c) => st.codeId == null || c.codeId === st.codeId);
+    if (!codings.length) {
+      readerShell.style.setProperty("--stripe-width", "48px");
+      stripeGutter.style.width = "auto";
+      const message = st.view.codings.length ? "Tidak ada stripe untuk kode ini." : "Belum ada coding.";
+      stripeGutter.appendChild(el("div", "stripe-empty", message));
+      return;
+    }
+
+    const ordered = L.orderTree(st.snap ? st.snap.codes : []);
+    const ids = L.stripeCodeIds(codings, ordered.map((c) => c.id));
+    const lane = new Map(ids.map((id, i) => [id, i]));
+    const width = Math.max(48, 10 + ids.length * 6);
+    readerShell.style.setProperty("--stripe-width", width + "px");
+    stripeGutter.style.width = width + "px";
+    const nodes = readerTextNodes();
+    const locate = L.createLocator(nodes.map((n) => n.data.length));
+    const gutterTop = stripeGutter.getBoundingClientRect().top;
+
+    for (const coding of codings) {
+      const range = rangeForOffsets(nodes, locate, coding.start, coding.end);
+      if (!range) continue;
+      const rects = [...range.getClientRects()];
+      const x = 5 + (lane.get(coding.codeId) || 0) * 6;
+      const quote = st.view.content.slice(coding.start, coding.end).replace(/\s+/g, " ").slice(0, 100);
+      for (const rect of rects) {
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        const stripe = el("button", "stripe-segment");
+        stripe.type = "button";
+        stripe.style.left = x + "px";
+        stripe.style.top = Math.max(0, rect.top - gutterTop) + "px";
+        stripe.style.height = Math.max(3, rect.height) + "px";
+        stripe.style.backgroundColor = coding.color || "#8B7BA8";
+        stripe.title = (coding.codeName || (codeById(coding.codeId) || {}).name || "Kode") + ": " + quote;
+        stripe.setAttribute("aria-label", "Buka kutipan kode " + (coding.codeName || "") + ": " + quote);
+        stripe.addEventListener("click", () => focusStripe(coding.codeId, coding.start, coding.end));
+        stripeGutter.appendChild(stripe);
+      }
+    }
+  }
+
+  async function focusStripe(codeId, start, end) {
+    st.codeId = codeId;
+    await refreshRefs();
+    renderCodes(); renderRefs(); renderStripeControls(); renderStripeGeometry();
+    goTo(st.docId, start, end);
+    loadContext(st.docId, start, end, codeId);
+  }
+
   function renderReader() {
     reader.replaceChildren();
+    stripeGutter.replaceChildren();
     st.sel = null;
     if (st.docId == null || !st.view) {
       reader.className = "reader empty";
       reader.textContent = hasProject()
         ? "Pilih dokumen di kiri, atau impor berkas TXT."
         : "Buat proyek baru atau buka proyek yang ada untuk mulai.";
+      renderStripeControls();
       return;
     }
     reader.className = "reader";
     const text = st.view.content;
+    const codeMeta = new Map((st.snap ? st.snap.codes : []).map((c) => [c.id, c]));
+    for (const c of st.view.codings) {
+      if (!codeMeta.has(c.codeId)) codeMeta.set(c.codeId, { id: c.codeId, name: c.codeName, color: c.color });
+    }
     for (const seg of L.segments(text.length, st.view.codings)) {
       const piece = text.slice(seg.start, seg.end);
       if (!seg.codeIds.length) {
@@ -149,11 +322,13 @@
       }
       const m = el("mark", seg.codeIds.length > 1 ? "multi" : "");
       m.textContent = piece;
-      const first = codeById(seg.codeIds[0]);
+      const first = codeMeta.get(seg.codeIds[0]);
       if (first) m.style.setProperty("--c", first.color);
-      m.title = seg.codeIds.map((id) => (codeById(id) || { name: "?" }).name).join(", ");
+      m.title = seg.codeIds.map((id) => (codeMeta.get(id) || { name: "?" }).name).join(", ");
       reader.appendChild(m);
     }
+    renderStripeControls();
+    renderStripeGeometry();
   }
 
   function renderActions() {
@@ -316,7 +491,7 @@
 
   function renderAll() {
     renderHeader(); renderTools(); renderDocs(); renderCodes(); renderRefs(); renderHits(); renderReader(); renderActions();
-    renderNotes(); renderMemos(); renderCases(); renderFreq();
+    renderNotes(); renderMemos(); renderCases(); renderFreq(); renderContext();
   }
 
   // ---------- selection ----------
@@ -348,9 +523,9 @@
       const nodes = [];
       const walker = document.createTreeWalker(reader, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) nodes.push(walker.currentNode);
-      const lengths = nodes.map((n) => n.data.length);
-      const a = L.locate(lengths, start);
-      const b = L.locate(lengths, end);
+      const locate = L.createLocator(nodes.map((n) => n.data.length));
+      const a = locate(start);
+      const b = locate(end);
       if (!a || !b) return;
       const range = document.createRange();
       range.setStart(nodes[a.index], a.offset);
@@ -390,6 +565,7 @@
     if (st.folderId != null && !st.snap.folders.some((f) => f.id === st.folderId)) st.folderId = null;
     await refreshView();
     await refreshRefs();
+    await refreshContext();
     renderAll();
     await loadFreq();
   }
@@ -418,6 +594,11 @@
     st.codeId = st.codeId === id ? null : id;
     await refreshRefs();
     renderCodes(); renderRefs(); renderActions(); renderTools();
+    renderStripeControls(); renderStripeGeometry();
+  }
+
+  async function showCode(id) {
+    if (st.codeId !== id) await selectCode(id);
   }
 
   function selectFolder(id) {
@@ -852,6 +1033,13 @@
   for (const [id, fn] of Object.entries(wire)) $(id).addEventListener("click", fn);
   $("search-form").addEventListener("submit", runSearch);
 
+  if (typeof ResizeObserver !== "undefined") {
+    stripeResizeObserver = new ResizeObserver(() => renderStripeGeometry());
+    stripeResizeObserver.observe(reader);
+    stripeResizeObserver.observe(readerShell);
+  } else {
+    window.addEventListener("resize", renderStripeGeometry, { passive: true });
+  }
   document.addEventListener("contextmenu", (e) => e.preventDefault());
 
   document.addEventListener("keydown", (e) => {
@@ -862,6 +1050,6 @@
     else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); undo(); }
   });
 
-  window.NFV_UI = { $, el, st, goTo, snippetButton, shorten, hasProject };
+  window.NFV_UI = { $, el, st, goTo, snippetButton, shorten, hasProject, openDoc, showCode, loadContext };
   renderAll();
 })();
