@@ -13,6 +13,7 @@ pub mod documents;
 pub mod error;
 pub mod export;
 pub mod folders;
+pub mod history;
 pub mod import;
 pub mod memos;
 pub mod project;

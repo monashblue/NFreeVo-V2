@@ -19,17 +19,28 @@ pub fn connect_db(path: &Path) -> Result<Connection> {
 }
 
 /// Schema number that `PRAGMA user_version` holds after the newest migration.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 pub fn initialize_schema(conn: &Connection) -> Result<()> {
     conn.execute_batch(include_str!("../migrations/001_init.sql"))?;
-    apply_cases_migration(conn)
+    migrate_from(conn, 1)
 }
 
-fn apply_cases_migration(conn: &Connection) -> Result<()> {
+fn apply_migration(conn: &Connection, sql: &str) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
-    tx.execute_batch(include_str!("../migrations/002_cases.sql"))?;
+    tx.execute_batch(sql)?;
     tx.commit()?;
+    Ok(())
+}
+
+/// Applies every migration newer than `version`, each in its own transaction.
+fn migrate_from(conn: &Connection, version: i64) -> Result<()> {
+    if version < 2 {
+        apply_migration(conn, include_str!("../migrations/002_cases.sql"))?;
+    }
+    if version < 3 {
+        apply_migration(conn, include_str!("../migrations/003_history.sql"))?;
+    }
     Ok(())
 }
 
@@ -40,14 +51,15 @@ pub fn schema_version(conn: &Connection) -> Result<i64> {
 /// Brings an older project file up to the current schema, after a backup of the old file.
 /// Returns the backup path when anything changed, `None` when the file was already current.
 pub fn upgrade_project(conn: &Connection) -> Result<Option<PathBuf>> {
-    if schema_version(conn)? >= SCHEMA_VERSION {
+    let version = schema_version(conn)?;
+    if version >= SCHEMA_VERSION {
         return Ok(None);
     }
     let backup = match conn.path() {
         Some(source) => backup_database(conn, Path::new(source))?,
         None => None,
     };
-    apply_cases_migration(conn)?;
+    migrate_from(conn, version)?;
     Ok(backup)
 }
 

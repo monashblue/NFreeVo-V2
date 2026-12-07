@@ -56,9 +56,29 @@ input[type="text"], input[type="search"] {
 .center { display: flex; flex-direction: column; min-height: 0; }
 .bar { display: flex; gap: 8px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .hint { color: var(--muted); font-size: 13px; }
+.stripe-controls {
+  display: flex; align-items: center; gap: 6px; min-height: 42px; padding: 5px 16px;
+  border-bottom: 1px solid var(--border); overflow-x: auto; background: var(--panel);
+}
+.stripe-controls button { min-height: 30px; padding: 0 9px; font-size: 12px; white-space: nowrap; }
+.stripe-controls button[aria-pressed="true"] { border-color: var(--accent); background: var(--select); }
+.stripe-controls .swatch { display: inline-block; vertical-align: -2px; margin-right: 5px; }
+.reader-shell {
+  --stripe-width: 48px;
+  flex: 1; min-height: 0; display: grid;
+  grid-template-columns: var(--stripe-width) minmax(40ch, 80ch);
+  justify-content: safe center; align-content: start; overflow: auto; padding: 28px 24px;
+}
+.stripe-gutter { position: relative; min-height: 100%; border-right: 1px solid var(--border); }
+.stripe-segment {
+  position: absolute; display: block; min-height: 2px; width: 4px; padding: 0;
+  border: 0; border-radius: 2px; cursor: pointer;
+}
+.stripe-segment:hover, .stripe-segment:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; z-index: 2; }
+.stripe-empty { position: sticky; top: 0; padding: 2px 5px; color: var(--muted); font: 11px/1.4 "Segoe UI", system-ui, sans-serif; }
 .reader {
-  flex: 1; overflow-y: auto; padding: 28px max(24px, 8%); white-space: pre-wrap;
-  font: 17px/1.8 Georgia, "Times New Roman", serif; max-width: 80ch; width: 100%; margin: 0 auto;
+  white-space: pre-wrap; font: 17px/1.8 Georgia, "Times New Roman", serif;
+  width: 100%; max-width: 80ch; min-width: 0; margin: 0; padding: 0;
 }
 .reader.empty { color: var(--muted); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; white-space: normal; }
 .reader mark {
@@ -136,3 +156,21 @@ label.inline { flex-direction: row; align-items: center; color: var(--ink); }
 .tree-cols > div > ul { padding-left: 0; border-left: 0; }
 .tree-cols li { margin: 2px 0; }
 .tree-cols .n { color: var(--muted); font-size: 12px; }
+
+/* M2: konteks kutipan dan riwayat penelitian */
+.ctx { display: flex; flex-direction: column; gap: 6px; }
+.ctx h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 2px; }
+.ctx-source { font-size: 12px; color: var(--muted); margin: 0; overflow-wrap: anywhere; }
+.ctx-text { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.ctx-around { color: var(--muted); }
+.ctx-quote { background: var(--select); color: var(--ink); padding: 0 2px; border-radius: 2px; }
+.ctx-memo { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.hist-list { display: flex; flex-direction: column; gap: 8px; }
+.hist-row { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.hist-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.hist-time { font-size: 12px; color: var(--muted); }
+.hist-kind { font-size: 12px; font-weight: 600; color: var(--accent); }
+.hist-label { font-weight: 600; overflow-wrap: anywhere; }
+.hist-summary { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.hist-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hist-gone { font-size: 12px; color: var(--muted); }

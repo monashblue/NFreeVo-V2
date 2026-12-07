@@ -1,19 +1,29 @@
 # Run: python app/tests/ui_test.py  (needs playwright and chromium)
-import pathlib, sys
+import os, pathlib, sys
 from playwright.sync_api import sync_playwright, expect
 
 ui = pathlib.Path(__file__).resolve().parent.parent / "ui"
 mock = (pathlib.Path(__file__).parent / "mock_tauri.js").read_text()
+
+def page_html():
+    html = (ui / "index.html").read_text(encoding="utf-8")
+    html = html.replace('<link rel="stylesheet" href="style.css">', "<style>" + (ui / "style.css").read_text(encoding="utf-8") + "</style>")
+    html = html.replace("<body>", "<body><script>" + mock + "</script>", 1)
+    for script in ("logic.js", "app.js", "analysis.js", "history.js"):
+        source = (ui / script).read_text(encoding="utf-8")
+        html = html.replace(f'<script src="{script}"></script>', "<script>" + source + "</script>")
+    return html
+
 errors = []
 
 def run(scheme):
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        browser_path = os.environ.get("NFREEVO_CHROMIUM_PATH")
+        b = p.chromium.launch(executable_path=browser_path) if browser_path else p.chromium.launch()
         pg = b.new_page(viewport={"width": 1200, "height": 760}, color_scheme=scheme)
         pg.on("console", lambda m: m.type == "error" and errors.append(m.text))
         pg.on("pageerror", lambda e: errors.append(str(e)))
-        pg.add_init_script(mock)
-        pg.goto((ui / "index.html").as_uri())
+        pg.set_content(page_html())
         # one light theme whatever the system prefers, with the brand colours
         assert pg.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(244, 247, 251)"
         assert pg.evaluate("getComputedStyle(document.querySelector('.top')).backgroundColor") == "rgb(20, 73, 127)"
@@ -63,6 +73,21 @@ def run(scheme):
 
         # open the document, move it into the folder
         pg.get_by_role("button", name="wawancara").click()
+        expect(pg.locator("#stripe-controls")).to_be_visible()
+        expect(pg.locator("#reader mark.multi")).to_have_count(1)
+        expect(pg.locator("#stripe-gutter .stripe-segment")).to_have_count(2)
+        lane_lefts = pg.locator("#stripe-gutter .stripe-segment").evaluate_all("els => els.map(e => parseFloat(e.style.left))")
+        assert lane_lefts[0] < lane_lefts[1], lane_lefts
+        before_stripes = pg.evaluate("window.__db.codings.map(c => ({ ...c }))")
+        pg.locator("#stripe-gutter .stripe-segment").first.click()
+        assert pg.evaluate("getSelection().toString()") == "kopi"
+        assert pg.evaluate("window.__db.codings") == before_stripes, "stripe navigation must not mutate coding data"
+        pg.get_by_role("button", name="Tampilkan semua Coding Stripes").click()
+        expect(pg.locator("#stripe-gutter .stripe-segment")).to_have_count(2)
+        pg.get_by_role("button", name="Filter Coding Stripes: kopi").click()
+        expect(pg.locator("#stripe-gutter .stripe-segment")).to_have_count(1)
+        pg.get_by_role("button", name="Tampilkan semua Coding Stripes").click()
+        expect(pg.locator("#stripe-gutter .stripe-segment")).to_have_count(2)
         pg.locator("#doc-move").click()
         pg.get_by_label("Ke folder").select_option(label="data")
         pg.get_by_role("button", name="Simpan").click()
@@ -98,16 +123,17 @@ def run(scheme):
         expect(pg.get_by_role("button", name="Folder tahap 1, 0 dokumen")).to_have_count(0)
 
         # edit a code: name and color
-        pg.get_by_role("button", name="kopi").click()
+        pg.locator("#codes .item", has_text="kopi").click()
         pg.locator("#cd-edit").click()
         pg.get_by_label("Nama kode", exact=True).fill("kopi hitam")
         pg.get_by_label("Warna").fill("#cc3300")
         pg.get_by_role("button", name="Simpan").click()
         sw = pg.locator("#codes .item", has_text="kopi hitam").locator(".swatch")
         assert sw.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(204, 51, 0)"
+        assert pg.locator("#stripe-gutter .stripe-segment").first.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(204, 51, 0)"
 
         # move excludes self; delete the parent shows branch totals, cancel changes nothing
-        pg.get_by_role("button", name="minuman").click()
+        pg.locator("#codes .item", has_text="minuman").click()
         pg.locator("#cd-move").click()
         opts = [o.strip() for o in pg.get_by_label("Jadikan sub-kode dari").locator("option").all_inner_texts()]
         assert opts == ["Tingkat atas"], opts
@@ -325,6 +351,92 @@ def run(scheme):
         pg.locator("#an-close").click()
         expect(an).to_be_hidden()
 
+        # Coding Stripes: Unicode, overlapping codes, long multiline ranges, resize and empty state.
+        pg.evaluate("""() => {
+          const d = window.__db;
+          d.text = "😀Cafe\u0301 — 咖啡\\n" + Array.from({length: 60}, (_, i) => `baris ${i + 1}: catatan penelitian dan konteks`).join("\\n");
+          const a = d.text.indexOf("Cafe\u0301"), b = a + "Cafe\u0301".length;
+          const c = d.text.indexOf("咖啡");
+          d.codes = [
+            { id: 101, parentId: null, name: "Tema", color: "#8B7BA8", description: "" },
+            { id: 102, parentId: 101, name: "Subtema", color: "#8B7BA8", description: "" },
+            { id: 103, parentId: null, name: "Tanpa warna", color: "", description: "" }
+          ];
+          const noColorStart = d.text.indexOf("baris 10");
+          d.codings = [
+            { id: 201, documentId: 1, codeId: 101, start: a, end: b },
+            { id: 202, documentId: 1, codeId: 102, start: a, end: b },
+            { id: 203, documentId: 1, codeId: 102, start: c, end: d.text.length },
+            { id: 204, documentId: 1, codeId: 103, start: noColorStart, end: noColorStart + 7 }
+          ];
+        }""")
+        pg.get_by_role("button", name="Proyek baru").click()
+        pg.get_by_role("button", name="wawancara").click()
+        expect(pg.locator("#reader mark.multi")).to_have_count(2)
+        assert pg.locator("#stripe-gutter .stripe-segment").count() >= 4
+        no_color_stripe = pg.locator('#stripe-gutter .stripe-segment[aria-label^="Buka kutipan kode Tanpa warna"]')
+        assert no_color_stripe.first.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(139, 123, 168)"
+        stripe_positions = pg.locator("#stripe-gutter .stripe-segment").evaluate_all("els => els.map(e => [parseFloat(e.style.top), parseFloat(e.style.height)])")
+        assert all(top >= 0 and height > 0 for top, height in stripe_positions), stripe_positions[:5]
+        first_stripe = pg.locator("#stripe-gutter .stripe-segment").first
+        first_stripe.click()
+        assert pg.evaluate("getSelection().toString()") == "Cafe\u0301"
+        pg.get_by_role("button", name="Tampilkan semua Coding Stripes").click()
+        pg.set_viewport_size({"width": 980, "height": 760})
+        pg.wait_for_timeout(100)
+        assert pg.locator("#stripe-gutter .stripe-segment").count() >= 4
+        alignment_error = pg.evaluate("""() => {
+          const d = window.__db, r = document.getElementById('reader');
+          const nodes = [], w = document.createTreeWalker(r, NodeFilter.SHOW_TEXT);
+          while (w.nextNode()) nodes.push(w.currentNode);
+          const lengths = nodes.map(n => n.data.length);
+          const a = NFV.locate(lengths, d.codings[0].start), b = NFV.locate(lengths, d.codings[0].end);
+          const range = document.createRange(); range.setStart(nodes[a.index], a.offset); range.setEnd(nodes[b.index], b.offset);
+          const textRect = range.getClientRects()[0], stripeRect = document.querySelector('#stripe-gutter .stripe-segment').getBoundingClientRect();
+          return Math.abs(textRect.top - stripeRect.top);
+        }""")
+        assert alignment_error <= 2, alignment_error
+        # M2: klik stripe memuat konteks kutipan tanpa mengubah coding
+        coding_before = pg.evaluate("JSON.stringify(window.__db.codings)")
+        pg.locator("#stripe-gutter .stripe-segment").first.click()
+        first_quote = pg.evaluate("(() => { const g = window.__db.codings[0]; return window.__db.text.slice(g.start, g.end); })()")
+        expect(pg.locator("#ctx .ctx-quote")).to_have_text(first_quote)
+        expect(pg.locator("#ctx")).to_contain_text("Sumber: Wawancara 1 / wawancara")
+        expect(pg.locator("#ctx")).to_contain_text("Kode pada rentang ini")
+        assert pg.evaluate("JSON.stringify(window.__db.codings)") == coding_before
+        pg.evaluate("(() => { const g = window.__db.codings[0]; window.__db.notes.push({ id: 900, start: g.start, end: g.end, body: 'catatan konteks' }); })()")
+        pg.locator("#stripe-gutter .stripe-segment").first.click()
+        expect(pg.locator("#ctx")).to_contain_text("catatan konteks")
+
+        # M2: riwayat penelitian
+        pg.evaluate("""() => { window.__db.events = [
+          { id: 1, at: '2026-12-07 08:00:00.000', kind: 'history.start', objectType: 'project', objectId: null, label: '', summary: 'Pencatatan riwayat dimulai.', documentId: null, codeId: null, start: null, end: null, documentExists: false, codeExists: false },
+          { id: 2, at: '2026-12-07 08:05:00.000', kind: 'coding.add', objectType: 'coding', objectId: null, label: 'kopi', summary: 'Kode kopi diberikan.', documentId: 1, codeId: 1, start: window.__db.codings[0].start, end: window.__db.codings[0].end, documentExists: true, codeExists: true },
+          { id: 3, at: '2026-12-07 08:06:00.000', kind: 'code.delete', objectType: 'code', objectId: 9, label: 'lama', summary: 'Kode dihapus.', documentId: null, codeId: 9, start: null, end: null, documentExists: false, codeExists: false },
+        ]; }""")
+        hist = pg.locator("#hist-dlg")
+        pg.locator("#btn-history").click()
+        expect(hist).to_be_visible()
+        expect(pg.locator("#hist-list .hist-row")).to_have_count(3)
+        expect(pg.locator("#hist-list .hist-row").first).to_contain_text("Kode dihapus")
+        expect(pg.locator("#hist-list .hist-row").first).to_contain_text("sudah dihapus")
+        expect(pg.locator("#hist-list .hist-row").first.get_by_role("button")).to_have_count(0)
+        pg.locator("#hist-type").select_option("coding")
+        expect(pg.locator("#hist-list .hist-row")).to_have_count(1)
+        expect(pg.locator("#hist-kind option")).to_have_count(4)
+        pg.locator("#hist-text").fill("tidak ada")
+        pg.locator("#hist-form button[type=submit]").click()
+        expect(pg.locator("#hist-list")).to_contain_text("Tidak ada aktivitas yang cocok")
+        pg.locator("#hist-text").fill("")
+        pg.locator("#hist-form button[type=submit]").click()
+        pg.locator("#hist-list").get_by_role("button", name="Buka kutipan").click()
+        expect(hist).to_be_hidden()
+        expect(pg.locator("#ctx .ctx-quote")).to_have_text(first_quote)
+        assert pg.evaluate("window.getSelection().toString()") == first_quote
+        pg.evaluate("window.__db.codings = []")
+        pg.get_by_role("button", name="wawancara").click()
+        expect(pg.locator("#stripe-gutter")).to_contain_text("Belum ada coding")
+        expect(pg.locator("#stripe-gutter .stripe-segment")).to_have_count(0)
 
         pg.screenshot(path=f"/tmp/ui_{scheme}.png")
         b.close()
