@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use nfreevo_store::coding::CodingUndoManager;
 use nfreevo_store::db::{connect_db, upgrade_project, ProjectLock};
 use nfreevo_store::project::{create_project, update_project_properties, validate_project};
-use nfreevo_store::{analysis, annotations, cases, codebook, documents, folders, view};
+use nfreevo_store::{analysis, annotations, cases, classification, codebook, documents, folders, view};
 use nfreevo_store::rusqlite::Connection;
 use serde_json::Value;
 use tauri::{Manager, RunEvent, State};
@@ -285,8 +285,77 @@ fn attribute_delete(app: State<App>, attribute_id: i64) -> Reply {
 }
 
 #[tauri::command]
+fn category_new(app: State<App>, name: String, description: String, parent_id: Option<i64>) -> Reply {
+    with(&app, |s| classification::create_category(&s.conn, &name, &description, parent_id)).map(Value::from)
+}
+
+#[tauri::command]
+fn category_update(app: State<App>, category_id: i64, name: String, description: String) -> Reply {
+    with(&app, |s| classification::update_category(&s.conn, category_id, &name, &description))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn category_move(app: State<App>, category_id: i64, parent_id: Option<i64>) -> Reply {
+    with(&app, |s| classification::move_category(&s.conn, category_id, parent_id))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn category_delete(app: State<App>, category_id: i64) -> Reply {
+    with(&app, |s| view::category_remove(&s.conn, category_id))
+}
+
+#[tauri::command]
+fn category_set_case(app: State<App>, case_id: i64, category_ids: Vec<i64>) -> Reply {
+    with(&app, |s| classification::set_case_categories(&s.conn, case_id, &category_ids))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn category_set_document(app: State<App>, document_id: i64, category_ids: Vec<i64>) -> Reply {
+    with(&app, |s| classification::set_document_categories(&s.conn, document_id, &category_ids))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn category_filter(app: State<App>, category_id: i64, include_descendants: bool) -> Reply {
+    with(&app, |s| {
+        let cases = classification::cases_in_category(&s.conn, category_id, include_descendants)?;
+        let documents = classification::documents_in_category(&s.conn, category_id, include_descendants)?;
+        Ok(serde_json::json!({ "caseIds": cases, "documentIds": documents }))
+    })
+}
+
+#[tauri::command]
 fn matrix(app: State<App>, include_children: bool) -> Reply {
     with(&app, |s| view::matrix_json(&s.conn, include_children))
+}
+
+#[tauri::command]
+fn framework(app: State<App>, request: Value) -> Reply {
+    with(&app, |s| view::framework_json(&s.conn, &request))
+}
+
+#[tauri::command]
+fn framework_cell(app: State<App>, case_id: Option<i64>, code_id: i64, include_children: bool) -> Reply {
+    with(&app, |s| view::framework_cell_json(&s.conn, case_id, code_id, include_children))
+}
+
+#[tauri::command]
+fn framework_summary_set(app: State<App>, case_id: i64, code_id: i64, body: String) -> Reply {
+    with(&app, |s| nfreevo_store::framework::set_summary(&s.conn, case_id, code_id, &body))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn export_framework(app: State<App>, format: String, path: String, request: Value) -> Reply {
+    let bytes = with(&app, |s| {
+        let spec = view::framework_spec(&request)?;
+        nfreevo_store::export::framework_file(&s.conn, &format, &spec)
+    })?;
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(Value::Null)
 }
 
 #[tauri::command]
@@ -338,8 +407,9 @@ fn main() {
             folder_new, folder_rename, folder_move, folder_impact, folder_delete, document_move,
             code_update, code_move, code_impact, code_delete,
             note_new, note_update, note_delete, memo_new, memo_update, memo_delete,
-            case_new, case_update, case_delete, case_assign, attribute_new, attribute_rename, attribute_delete,
-            matrix, query_run, word_tree, export_matrix, frequency, stopword_add, stopword_remove,
+            case_new, case_update, case_delete, case_assign, category_new, category_update, category_move, category_delete,
+            category_set_case, category_set_document, category_filter, attribute_new, attribute_rename, attribute_delete,
+            matrix, framework, framework_cell, framework_summary_set, export_framework, query_run, word_tree, export_matrix, frequency, stopword_add, stopword_remove,
             project_update, coding_context, history_list
         ])
         .build(tauri::generate_context!())

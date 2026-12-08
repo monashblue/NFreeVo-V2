@@ -60,6 +60,48 @@
         return { codeId: c.id, path: c.name, counts, total: counts.reduce((a, b) => a + b, 0) };
       }),
     }),
+    framework: ({ request: r }) => {
+      if (!r.codeIds.length) throw "Pilih minimal satu kode untuk kolom matriks.";
+      const cols = r.codeIds.map((id) => db.codes.find((c) => c.id === id));
+      const row = (caseId, name) => {
+        const docs = db.documents.filter((d) => (caseId == null ? d.caseId == null : d.caseId === caseId));
+        const seen = new Set();
+        const cells = cols.map((c) => {
+          const ids = r.includeChildren ? branch(c.id) : [c.id];
+          const hits = db.codings.filter((g) => docs.some((d) => d.id === g.documentId) && ids.includes(g.codeId));
+          hits.forEach((g) => seen.add(g.id));
+          const hasSummary = caseId != null && Boolean((db.summaries || {})[caseId + ":" + c.id]);
+          return { state: !docs.length ? "noDocuments" : hits.length ? "filled" : "empty", count: hits.length, hasSummary };
+        });
+        return { caseId: caseId ?? null, name, documents: docs.length, total: seen.size, cells };
+      };
+      const rows = db.cases.filter((c) => !r.caseIds || r.caseIds.includes(c.id)).map((c) => row(c.id, c.name));
+      if (r.includeUnassigned && !r.caseIds && r.categoryId == null) rows.push(row(null, "(Tanpa kasus)"));
+      return { columns: cols.map((c) => ({ codeId: c.id, path: c.name })), rows };
+    },
+    framework_cell: ({ caseId, codeId, includeChildren }) => {
+      const c = db.codes.find((x) => x.id === codeId);
+      if (!c) throw "Kode tidak ditemukan.";
+      if (caseId != null && !db.cases.some((x) => x.id === caseId)) throw "Kasus tidak ditemukan.";
+      const docs = db.documents.filter((d) => (caseId == null ? d.caseId == null : d.caseId === caseId));
+      const ids = includeChildren ? branch(codeId) : [codeId];
+      const excerpts = db.codings
+        .filter((g) => docs.some((d) => d.id === g.documentId) && ids.includes(g.codeId))
+        .map((g) => ({
+          codingId: g.id, codeId: g.codeId, documentId: g.documentId,
+          documentName: db.documents.find((d) => d.id === g.documentId).name,
+          quote: db.text.slice(g.start, g.end), start: g.start, end: g.end,
+        }));
+      const summary = caseId == null ? null : ((db.summaries || {})[caseId + ":" + codeId] || null);
+      return { state: !docs.length ? "noDocuments" : excerpts.length ? "filled" : "empty", summary, excerpts };
+    },
+    framework_summary_set: ({ caseId, codeId, body }) => {
+      if (body.length > 5000) throw "Ringkasan terlalu panjang. Batasnya 5000 karakter.";
+      db.summaries = db.summaries || {};
+      if (body.trim()) db.summaries[caseId + ":" + codeId] = body.trim(); else delete db.summaries[caseId + ":" + codeId];
+      return null;
+    },
+    export_framework: (a) => { (db.frameworkExports = db.frameworkExports || []).push(a); return null; },
     export_matrix: (a) => { (db.matrixExports = db.matrixExports || []).push(a); return null; },
     query_run: ({ op, codeA, codeB, distance }) => {
       if (![ "both", "near", "without" ].includes(op) || distance < 0) throw "Jenis query tidak dikenal.";

@@ -6,3 +6,4 @@ Analisis data kualitatif offline: inti (`nfreevo-core`), penyimpanan SQLite (`nf
 - Cara memakai: `PANDUAN_PENGGUNA.md`
 - Spesifikasi dan hasil validasi Coding Stripes: `docs/M1_CODING_STRIPES.md`
 - Spesifikasi dan batasan Coding Context dan Research History: `docs/M2_CODING_CONTEXT_HISTORY.md`
+- Spesifikasi, tes, dan batasan Framework Matrix: `docs/M4_FRAMEWORK_MATRIX.md`

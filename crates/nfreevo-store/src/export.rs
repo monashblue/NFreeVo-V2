@@ -111,3 +111,46 @@ pub fn matrix_file(conn: &Connection, format: &str, include_children: bool) -> R
         _ => Err(Error::Invalid("Format ekspor matriks tidak dikenal.".to_string())),
     }
 }
+
+/// Framework Matrix as `csv` or `xlsx`. The filters in effect follow the table after a blank row.
+pub fn framework_file(conn: &Connection, format: &str, spec: &crate::framework::Spec) -> Result<Vec<u8>> {
+    use crate::framework::{filter_lines, framework_matrix};
+    let fw = framework_matrix(conn, spec)?;
+    let notes = filter_lines(conn, spec, &fw)?;
+    let mut header: Vec<&str> = vec!["Kasus", "Dokumen"];
+    header.extend(fw.columns.iter().map(|c| c.1.as_str()));
+    header.push("Total kutipan");
+    match format {
+        "csv" => {
+            let mut rows: Vec<Vec<String>> = fw
+                .rows
+                .iter()
+                .map(|r| {
+                    let mut line = vec![r.name.clone(), r.documents.to_string()];
+                    line.extend(r.cells.iter().map(|c| c.export_text()));
+                    line.push(r.total.to_string());
+                    line
+                })
+                .collect();
+            rows.push(Vec::new());
+            rows.extend(notes.into_iter().map(|n| vec![n]));
+            Ok(csv_document(&header, &rows).into_bytes())
+        }
+        "xlsx" => {
+            let mut rows: Vec<Vec<Cell>> = fw
+                .rows
+                .iter()
+                .map(|r| {
+                    let mut line = vec![Cell::Text(r.name.clone()), Cell::Num(r.documents as i64)];
+                    line.extend(r.cells.iter().map(|c| Cell::Text(c.export_text())));
+                    line.push(Cell::Num(r.total as i64));
+                    line
+                })
+                .collect();
+            rows.push(Vec::new());
+            rows.extend(notes.into_iter().map(|n| vec![Cell::Text(n)]));
+            zip_parts(xlsx_parts("Framework Matrix", &header, &rows))
+        }
+        _ => Err(Error::Invalid("Format ekspor matriks tidak dikenal.".to_string())),
+    }
+}

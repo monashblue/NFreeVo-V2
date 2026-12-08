@@ -49,6 +49,13 @@
         <h3>Atribut</h3>
         <div id="attrs" class="notes"></div>
       </details>
+      <details id="cats-panel" class="panel">
+        <summary>Kategori</summary>
+        <div class="tools">
+          <button id="cat-new" type="button" disabled title="Buka atau buat proyek dulu">Kategori baru</button>
+        </div>
+        <div id="cats" class="notes"></div>
+      </details>
       <h2>Cari teks</h2>
       <form id="search-form" class="row">
         <label class="sr" for="search-q">Kata atau frasa</label>
@@ -145,6 +152,7 @@
           <option value="memo">Memo</option>
           <option value="annotation">Anotasi</option>
           <option value="case">Kasus</option>
+          <option value="category">Kategori</option>
           <option value="document">Dokumen</option>
           <option value="project">Proyek</option>
         </select>
@@ -171,6 +179,7 @@
       <button type="button" role="tab" id="tab-matrix" aria-selected="true" aria-controls="pane-matrix">Matriks kode dan dokumen</button>
       <button type="button" role="tab" id="tab-query" aria-selected="false" aria-controls="pane-query">Query gabungan</button>
       <button type="button" role="tab" id="tab-tree" aria-selected="false" aria-controls="pane-tree">Pohon kata</button>
+      <button type="button" role="tab" id="tab-fw" aria-selected="false" aria-controls="pane-fw">Framework Matrix</button>
     </div>
     <p id="an-msg" class="msg error" role="alert" hidden></p>
 
@@ -210,11 +219,39 @@
       </form>
       <div id="t-out" class="an-out"></div>
     </section>
+
+    <section id="pane-fw" role="tabpanel" aria-labelledby="tab-fw" hidden>
+      <div class="qform">
+        <label>Kategori kasus <select id="fw-cat"></select></label>
+        <label>Urutan baris
+          <select id="fw-sort">
+            <option value="name">Nama kasus</option>
+            <option value="total">Jumlah kutipan terbanyak</option>
+          </select>
+        </label>
+        <label class="inline"><input type="checkbox" id="fw-children"> Sertakan sub-kode</label>
+        <label class="inline"><input type="checkbox" id="fw-unassigned" checked> Baris dokumen tanpa kasus</label>
+      </div>
+      <div class="fw-pick">
+        <fieldset><legend>Kode (kolom)</legend><div id="fw-codes" class="fw-list"></div></fieldset>
+        <fieldset><legend>Kasus (baris, kosong = semua)</legend><div id="fw-cases" class="fw-list"></div></fieldset>
+      </div>
+      <div class="tools">
+        <button type="button" id="fw-run" class="primary">Tampilkan</button>
+        <button type="button" id="fw-xlsx" disabled>Ekspor XLSX</button>
+        <button type="button" id="fw-csv" disabled>Ekspor CSV</button>
+      </div>
+      <p class="hint">Setiap sel berisi kutipan dari semua dokumen milik kasus itu. Klik sel untuk melihat kutipannya, lalu klik kutipan untuk membuka dokumen sumber. "tanpa dok." berarti kasus belum punya dokumen. Angka 0 berarti ada dokumen tetapi tidak ada kutipan.</p>
+      <div id="fw-out" class="an-out fw-out"></div>
+      <div id="fw-detail" class="fw-detail" aria-live="polite"></div>
+    </section>
   </dialog>
 
   <script src="logic.js"></script>
   <script src="app.js"></script>
   <script src="analysis.js"></script>
   <script src="history.js"></script>
+  <script src="classification.js"></script>
+  <script src="framework.js"></script>
 </body>
 </html>

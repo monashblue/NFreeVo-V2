@@ -9,7 +9,7 @@ def page_html():
     html = (ui / "index.html").read_text(encoding="utf-8")
     html = html.replace('<link rel="stylesheet" href="style.css">', "<style>" + (ui / "style.css").read_text(encoding="utf-8") + "</style>")
     html = html.replace("<body>", "<body><script>" + mock + "</script>", 1)
-    for script in ("logic.js", "app.js", "analysis.js", "history.js"):
+    for script in ("logic.js", "app.js", "analysis.js", "history.js", "framework.js"):
         source = (ui / script).read_text(encoding="utf-8")
         html = html.replace(f'<script src="{script}"></script>', "<script>" + source + "</script>")
     return html
@@ -312,6 +312,68 @@ def run(scheme):
         expect(pg.locator("#mx-out tbody tr").first.locator("td").last).to_have_text(parent_total)
         pg.locator("#mx-csv").click()
         assert pg.evaluate("window.__db.matrixExports.map(e => e.format + ':' + e.includeChildren)")[1] == "csv:true"
+
+        # Framework Matrix: cases x codes, cell states, source detail, export of the request on screen
+        pg.evaluate("""() => { const d = window.__db; d.cases.push({ id: 301, name: 'Ada', description: '', values: [] }, { id: 302, name: 'Budi', description: '', values: [] }); d.documents[0].caseId = 301; }""")
+        pg.locator("#tab-fw").click()
+        expect(pg.locator("#fw-out")).to_contain_text("Pilih kode")
+        expect(pg.locator("#fw-xlsx")).to_be_disabled()
+        pg.locator("#fw-run").click()
+        expect(pg.locator("#fw-out th", has_text="minuman")).to_be_visible()
+        expect(pg.locator("#fw-out tbody tr")).to_have_count(3)
+        expect(pg.locator("#fw-out tbody tr", has_text="Budi")).to_contain_text("tanpa dok.")
+        first = pg.locator("#fw-out tbody tr").first
+        expect(first.locator("th")).to_have_text("Ada")
+        first.locator("td button").first.click()
+        expect(pg.locator("#fw-detail")).to_contain_text("Ada / minuman: 1 kutipan")
+        expect(pg.locator("#fw-detail .hit")).to_have_count(1)
+        first.locator("td button").first.click()
+        pg.locator("#fw-detail textarea").fill("Ada menyebut minuman.")
+        pg.get_by_role("button", name="Simpan ringkasan").click()
+        expect(pg.locator("#fw-detail")).to_contain_text("Ringkasan disimpan.")
+        assert pg.evaluate("window.__db.summaries['301:101']") == "Ada menyebut minuman."
+        expect(first.locator("td button.has-sum")).to_have_count(1)
+        pg.locator("#fw-run").click()
+        expect(pg.locator("#fw-out tbody tr").first.locator("td button.has-sum")).to_have_count(1)
+        pg.locator("#fw-out tbody tr").first.locator("td button").nth(1).click()
+        pg.locator("#fw-detail textarea").evaluate("e => { e.removeAttribute('maxlength'); }")
+        pg.locator("#fw-detail textarea").fill("x" * 5001)
+        pg.get_by_role("button", name="Simpan ringkasan").click()
+        expect(pg.locator("#an-msg")).to_contain_text("terlalu panjang")
+        pg.locator("#fw-run").click()
+        pg.locator("#fw-xlsx").click()
+        assert pg.evaluate("window.__db.frameworkExports.map(e => e.format + ':' + e.request.codeIds.join('+'))") == ["xlsx:101+102"]
+        for box in pg.locator("#fw-codes input").all():
+            box.uncheck()
+        pg.locator("#fw-run").click()
+        expect(pg.locator("#an-msg")).to_contain_text("Pilih minimal satu kode")
+        pg.locator("#fw-codes input").first.check()
+        pg.locator("#fw-unassigned").uncheck()
+        pg.locator("#fw-run").click()
+        expect(pg.locator("#fw-out tbody tr")).to_have_count(2)
+
+        # Windowed Framework Matrix (>200 rows): keyboard navigation reaches rows beyond the initial window
+        pg.evaluate("""() => { const d = window.__db; for (let i = 1; i <= 250; i++) d.cases.push({ id: 400 + i, name: 'Kasus ' + String(i).padStart(3, '0'), description: '', values: [] }); }""")
+        pg.locator("#fw-unassigned").check()
+        pg.locator("#fw-run").click()
+        expect(pg.locator("#fw-out table")).to_have_attribute("aria-rowcount", "254")
+        assert pg.locator("#fw-out tbody tr[data-r]").count() < 100
+        pg.locator("#fw-out tbody tr[data-r='0'] button[data-c='0']").focus()
+        pg.keyboard.press("PageDown")
+        pg.keyboard.press("ArrowDown")
+        r_mid = pg.evaluate("Number(document.activeElement.closest('tr').dataset.r)")
+        assert r_mid > 1, r_mid
+        pg.keyboard.press("Control+End")
+        r_end = pg.evaluate("Number(document.activeElement.closest('tr').dataset.r)")
+        assert r_end == 252, r_end
+        pg.keyboard.press("ArrowUp")
+        r_prev = pg.evaluate("Number(document.activeElement.closest('tr').dataset.r)")
+        assert r_prev == 251, r_prev
+        pg.keyboard.press("Control+Home")
+        r_home = pg.evaluate("Number(document.activeElement.closest('tr').dataset.r)")
+        assert r_home == 0, r_home
+
+        pg.evaluate("() => { const d = window.__db; d.cases = d.cases.filter(c => c.id < 301); delete d.documents[0].caseId; d.summaries = {}; }")
 
         pg.locator("#tab-query").click()
         expect(pg.locator("#pane-query")).to_be_visible()

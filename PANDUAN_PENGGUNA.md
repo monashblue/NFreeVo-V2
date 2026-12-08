@@ -46,3 +46,11 @@ Codebook dan kutipan bisa diekspor ke CSV dan XLSX. Kutipan juga ke laporan DOCX
 - Sebelum menghapus kode, folder, atau anotasi, NFreeVo membuat cadangan `nama.qdaproj.<waktu>.bak` di folder yang sama. Hanya 20 yang terbaru disimpan. Untuk memulihkan, ganti nama cadangan menjadi `.qdaproj`.
 - Saat proyek dibuka ada berkas `nama.qdaproj.lock`. Jika NFreeVo tertutup paksa dan proyek menolak dibuka, pastikan tidak ada jendela NFreeVo lain, lalu hapus berkas `.lock` itu.
 - Salin berkas `.qdaproj` ke tempat lain secara berkala. Itu satu-satunya berkas data.
+
+## Framework Matrix
+
+Buka Analisis, lalu tab Framework Matrix. Centang kode yang jadi kolom. Kosongkan pilihan kasus untuk memakai semua kasus, atau batasi dengan kategori. Klik Tampilkan.
+
+Setiap sel berisi jumlah kutipan dari semua dokumen milik kasus itu. Klik angka untuk melihat kutipannya, lalu klik kutipan untuk membuka dokumen sumber. "tanpa dok." berarti kasus belum punya dokumen. Angka 0 berarti ada dokumen tetapi tidak ada kutipan. Ekspor XLSX atau CSV menyimpan isi kutipan beserta nama dokumen dan posisinya, dan filter yang dipakai ditulis di bawah tabel.
+
+Untuk menulis ringkasan sebuah sel, klik angkanya, tulis di kotak Ringkasan, lalu Simpan ringkasan. Kutipan asli tetap ada di bawahnya. Sel berringkasan bergaris bawah tebal, dan ringkasan ikut diekspor.

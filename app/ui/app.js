@@ -40,7 +40,7 @@
 
   function renderHeader() {
     $("project-title").textContent = hasProject() ? st.snap.project.title : "Belum ada proyek";
-    for (const id of ["btn-import", "search-q", "search-go", "code-name", "code-add", "code-sub", "stop-q", "stop-add", "btn-props", "memo-new", "case-new", "attr-new", "btn-analysis", "btn-history"]) {
+    for (const id of ["btn-import", "search-q", "search-go", "code-name", "code-add", "code-sub", "stop-q", "stop-add", "btn-props", "memo-new", "case-new", "attr-new", "cat-new", "btn-analysis", "btn-history"]) {
       $(id).disabled = !hasProject();
     }
     $("cloud-warn").hidden = !(hasProject() && st.snap.project.cloud && !st.cloudDismissed);
@@ -492,6 +492,7 @@
   function renderAll() {
     renderHeader(); renderTools(); renderDocs(); renderCodes(); renderRefs(); renderHits(); renderReader(); renderActions();
     renderNotes(); renderMemos(); renderCases(); renderFreq(); renderContext();
+    if (window.NFV_CLASS) window.NFV_CLASS.render();
   }
 
   // ---------- selection ----------
@@ -1050,6 +1051,6 @@
     else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); undo(); }
   });
 
-  window.NFV_UI = { $, el, st, goTo, snippetButton, shorten, hasProject, openDoc, showCode, loadContext };
+  window.NFV_UI = { $, el, st, goTo, snippetButton, shorten, hasProject, openDoc, showCode, loadContext, ask, call, done, smallButton, parentOptions };
   renderAll();
 })();

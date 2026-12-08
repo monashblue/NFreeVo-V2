@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 
 use crate::analysis::{coding_frequency, custom_stopwords, document_word_frequency, get_references, search_documents};
 use crate::annotations::{create_annotation, delete_annotation, list_annotations};
+use crate::classification::{category_cases, category_documents, delete_category, list_categories};
 use crate::cases::{case_documents, case_values, delete_attribute, delete_case, list_attributes, list_cases};
 use crate::codebook::{code_delete_impact, code_path, create_code, delete_code, list_codes, rename_code, DEFAULT_COLOR};
 use crate::coding::{add_coding, code_in_vivo, overlapping_codes, uncode, CodingUndoManager};
@@ -70,6 +71,7 @@ pub fn snapshot(conn: &Connection) -> Result<Value> {
     Ok(json!({
         "stopwords": custom_stopwords(conn)?,
         "cases": cases_json(conn)?,
+        "categories": categories_json(conn)?,
         "attributes": list_attributes(conn)?.iter().map(|a| json!({"id": a.id, "name": a.name})).collect::<Vec<_>>(),
         "memos": list_memos(conn)?.iter().map(|m| json!({"id": m.id, "title": m.title, "body": m.body, "documentId": m.document_id, "codeId": m.code_id, "updatedAt": m.updated_at})).collect::<Vec<_>>(),
         "project": {
@@ -101,6 +103,30 @@ fn cases_json(conn: &Connection) -> Result<Vec<Value>> {
             json!({"id": c.id, "name": c.name, "description": c.description, "documentIds": documents, "values": mine})
         })
         .collect())
+}
+
+fn categories_json(conn: &Connection) -> Result<Vec<Value>> {
+    let cases = category_cases(conn)?;
+    let docs = category_documents(conn)?;
+    Ok(list_categories(conn)?
+        .iter()
+        .map(|c| {
+            let case_ids: Vec<i64> = cases.iter().filter(|l| l.0 == c.id).map(|l| l.1).collect();
+            let document_ids: Vec<i64> = docs.iter().filter(|l| l.0 == c.id).map(|l| l.1).collect();
+            json!({"id": c.id, "name": c.name, "description": c.description, "parentId": c.parent_id,
+                   "caseIds": case_ids, "documentIds": document_ids})
+        })
+        .collect())
+}
+
+/// Deletes the category after a backup. Subcategories move up one level. Returns `{backup}`.
+pub fn category_remove(conn: &Connection, category_id: i64) -> Result<Value> {
+    if !row_exists(conn, "category", category_id)? {
+        return invalid("Kategori tidak ditemukan.");
+    }
+    let backup = backup_now(conn)?;
+    delete_category(conn, category_id)?;
+    Ok(json!({ "backup": backup }))
 }
 
 pub fn document_view(conn: &Connection, document_id: i64) -> Result<Value> {
@@ -551,4 +577,98 @@ pub fn history_list(conn: &Connection, filter: &Value) -> Result<Value> {
         }));
     }
     Ok(json!({ "events": events, "hasMore": has_more }))
+}
+
+/// Reads a Framework Matrix request from the UI: `codeIds`, `includeChildren`, `caseIds`,
+/// `categoryId`, `includeUnassigned`, `sort` (`name` or `total`).
+pub fn framework_spec(v: &Value) -> Result<crate::framework::Spec> {
+    let ids = |key: &str| -> Result<Option<Vec<i64>>> {
+        match v.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Array(a)) => a.iter().map(|x| x.as_i64().ok_or_else(|| Error::Invalid("Daftar id tidak valid.".into()))).collect::<Result<Vec<_>>>().map(Some),
+            Some(_) => invalid("Daftar id tidak valid."),
+        }
+    };
+    let flag = |key: &str| v.get(key).and_then(Value::as_bool).unwrap_or(false);
+    let sort = match v.get("sort").and_then(Value::as_str).unwrap_or("name") {
+        "name" => crate::framework::Sort::Name,
+        "total" => crate::framework::Sort::Total,
+        _ => return invalid("Urutan matriks tidak dikenal."),
+    };
+    Ok(crate::framework::Spec {
+        code_ids: ids("codeIds")?.unwrap_or_default(),
+        include_children: flag("includeChildren"),
+        case_ids: ids("caseIds")?,
+        category_id: v.get("categoryId").and_then(Value::as_i64),
+        include_unassigned: flag("includeUnassigned"),
+        sort,
+    })
+}
+
+fn cell_state_str(state: crate::framework::CellState) -> &'static str {
+    match state {
+        crate::framework::CellState::NoDocuments => "noDocuments",
+        crate::framework::CellState::Empty => "empty",
+        crate::framework::CellState::Filled => "filled",
+    }
+}
+
+/// Grid overview: each cell carries only its state, excerpt count, and summary presence flag.
+pub fn framework_json(conn: &Connection, request: &Value) -> Result<Value> {
+    let fw = crate::framework::framework_overview(conn, &framework_spec(request)?)?;
+    let rows: Vec<Value> = fw
+        .rows
+        .iter()
+        .map(|row| {
+            let cells: Vec<Value> = row
+                .cells
+                .iter()
+                .map(|cell| {
+                    json!({
+                        "state": cell_state_str(cell.state),
+                        "count": cell.count,
+                        "hasSummary": cell.has_summary,
+                    })
+                })
+                .collect();
+            json!({
+                "caseId": row.case_id,
+                "name": row.name,
+                "documents": row.documents,
+                "total": row.total,
+                "cells": cells,
+            })
+        })
+        .collect();
+    Ok(json!({
+        "columns": fw.columns.iter().map(|c| json!({"codeId": c.0, "path": c.1})).collect::<Vec<_>>(),
+        "rows": rows,
+    }))
+}
+
+/// Full excerpts and summary for one cell, with UTF-16 offsets so the reader can jump to them.
+pub fn framework_cell_json(conn: &Connection, case_id: Option<i64>, code_id: i64, include_children: bool) -> Result<Value> {
+    let detail = crate::framework::framework_cell(conn, case_id, code_id, include_children)?;
+    let mut maps: HashMap<i64, OffsetMap> = HashMap::new();
+    let mut excerpts = Vec::with_capacity(detail.excerpts.len());
+    for e in &detail.excerpts {
+        if !maps.contains_key(&e.document_id) {
+            maps.insert(e.document_id, OffsetMap::new(&get_content(conn, e.document_id)?));
+        }
+        let map = &maps[&e.document_id];
+        excerpts.push(json!({
+            "codingId": e.coding_id,
+            "codeId": e.code_id,
+            "documentId": e.document_id,
+            "documentName": e.document_name,
+            "quote": e.quote,
+            "start": to_u16(map, e.start_index)?,
+            "end": to_u16(map, e.end_index)?,
+        }));
+    }
+    Ok(json!({
+        "state": cell_state_str(detail.state),
+        "summary": detail.summary,
+        "excerpts": excerpts,
+    }))
 }

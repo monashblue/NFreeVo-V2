@@ -19,7 +19,7 @@ pub fn connect_db(path: &Path) -> Result<Connection> {
 }
 
 /// Schema number that `PRAGMA user_version` holds after the newest migration.
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 5;
 
 pub fn initialize_schema(conn: &Connection) -> Result<()> {
     conn.execute_batch(include_str!("../migrations/001_init.sql"))?;
@@ -40,6 +40,12 @@ fn migrate_from(conn: &Connection, version: i64) -> Result<()> {
     }
     if version < 3 {
         apply_migration(conn, include_str!("../migrations/003_history.sql"))?;
+    }
+    if version < 4 {
+        apply_migration(conn, include_str!("../migrations/004_classification.sql"))?;
+    }
+    if version < 5 {
+        apply_migration(conn, include_str!("../migrations/005_category_history_summary.sql"))?;
     }
     Ok(())
 }

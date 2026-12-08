@@ -5,6 +5,7 @@
 
 pub mod analysis;
 pub mod cases;
+pub mod classification;
 pub mod annotations;
 pub mod codebook;
 pub mod coding;
@@ -13,6 +14,7 @@ pub mod documents;
 pub mod error;
 pub mod export;
 pub mod folders;
+pub mod framework;
 pub mod history;
 pub mod import;
 pub mod memos;
