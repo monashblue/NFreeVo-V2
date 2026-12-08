@@ -159,7 +159,7 @@ impl CodingUndoManager {
 
     /// Restores the latest snapshot. Returns its `(document_id, label)`, or `None` when empty.
     pub fn undo(&mut self, conn: &Connection) -> Result<Option<(i64, String)>> {
-        let Some((document_id, label, rows)) = self.history.pop() else {
+        let Some((document_id, label, rows)) = self.history.last().cloned() else {
             return Ok(None);
         };
         let tx = conn.unchecked_transaction()?;
@@ -170,7 +170,9 @@ impl CodingUndoManager {
                 [document_id, code_id, start, end],
             )?;
         }
+        record_coding_undo(&tx, document_id, &label)?;
         tx.commit()?;
+        self.history.pop();
         Ok(Some((document_id, label)))
     }
 }
