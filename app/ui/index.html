@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NFreeVo</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1 class="brand">NFreeVo</h1>
+    <div id="project-title" class="project-title">Belum ada proyek</div>
+    <div class="top-actions">
+      <button id="btn-new" type="button">Proyek baru</button>
+      <button id="btn-open" type="button">Buka proyek</button>
+      <button id="btn-analysis" type="button" disabled title="Buka atau buat proyek dulu">Analisis</button>
+      <button id="btn-history" type="button" disabled title="Buka atau buat proyek dulu">Riwayat</button>
+      <button id="btn-props" type="button" disabled title="Buka atau buat proyek dulu">Properti</button>
+      <button id="btn-import" type="button" class="primary" disabled title="Buka atau buat proyek dulu">Impor TXT/DOCX/PDF</button>
+    </div>
+  </header>
+
+  <div id="msg" class="msg" role="status" hidden></div>
+
+  <div id="cloud-warn" class="msg warn" role="note" hidden>
+    <span>Proyek ini tampak berada di folder sinkronisasi cloud (OneDrive, Dropbox, atau sejenisnya). Sinkronisasi saat proyek dibuka dapat merusak berkas SQLite. Lebih aman simpan proyek di folder lokal biasa, dan salin backup ke cloud.</span>
+    <button id="cloud-close" type="button">Tutup</button>
+  </div>
+
+  <main class="layout">
+    <aside class="side" aria-label="Dokumen dan pencarian">
+      <h2>Dokumen</h2>
+      <div class="tools" role="toolbar" aria-label="Kelola folder">
+        <button id="fo-new" type="button">Folder baru</button>
+        <button id="fo-rename" type="button">Ubah nama</button>
+        <button id="fo-move" type="button">Pindah folder</button>
+        <button id="fo-del" type="button">Hapus folder</button>
+        <button id="doc-move" type="button">Dokumen ke folder</button>
+        <button id="doc-case" type="button">Dokumen ke kasus</button>
+      </div>
+      <div id="docs" class="docs"></div>
+      <details id="cases-panel" class="panel">
+        <summary>Kasus dan atribut</summary>
+        <div class="tools">
+          <button id="case-new" type="button" disabled title="Buka atau buat proyek dulu">Kasus baru</button>
+          <button id="attr-new" type="button" disabled title="Buka atau buat proyek dulu">Atribut baru</button>
+        </div>
+        <div id="cases" class="notes"></div>
+        <h3>Atribut</h3>
+        <div id="attrs" class="notes"></div>
+      </details>
+      <details id="cats-panel" class="panel">
+        <summary>Kategori</summary>
+        <div class="tools">
+          <button id="cat-new" type="button" disabled title="Buka atau buat proyek dulu">Kategori baru</button>
+        </div>
+        <div id="cats" class="notes"></div>
+      </details>
+      <h2>Cari teks</h2>
+      <form id="search-form" class="row">
+        <label class="sr" for="search-q">Kata atau frasa</label>
+        <input id="search-q" type="search" placeholder="Kata atau frasa" disabled>
+        <button type="submit" id="search-go" disabled>Cari</button>
+      </form>
+      <div id="hits" class="hits"></div>
+      <details id="freq" class="panel">
+        <summary>Frekuensi kata</summary>
+        <div id="freq-body"></div>
+        <h3>Stopword kustom</h3>
+        <form id="stop-form" class="row">
+          <label class="sr" for="stop-q">Stopword baru</label>
+          <input id="stop-q" type="text" placeholder="Pisah dengan spasi" autocomplete="off" disabled>
+          <button type="submit" id="stop-add" disabled>Tambah</button>
+        </form>
+        <div id="stops" class="chips"></div>
+      </details>
+    </aside>
+
+    <section class="center" aria-label="Pembaca">
+      <div class="bar" role="toolbar" aria-label="Aksi coding">
+        <button id="act-code" type="button" class="primary">Beri kode</button>
+        <button id="act-vivo" type="button">Kode in vivo</button>
+        <button id="act-uncode" type="button">Lepas kode</button>
+        <button id="act-note" type="button">Beri anotasi</button>
+        <button id="act-undo" type="button">Urungkan</button>
+        <span id="bar-hint" class="hint"></span>
+      </div>
+      <div id="stripe-controls" class="stripe-controls" aria-label="Filter Coding Stripes" hidden></div>
+      <div id="reader-shell" class="reader-shell">
+        <div id="stripe-gutter" class="stripe-gutter" aria-label="Coding Stripes"></div>
+        <div id="reader" class="reader" tabindex="0" aria-label="Isi dokumen"></div>
+      </div>
+    </section>
+
+    <aside class="side" aria-label="Kode">
+      <h2>Kode</h2>
+      <form id="code-form" class="row">
+        <label class="sr" for="code-name">Nama kode baru</label>
+        <input id="code-name" type="text" placeholder="Nama kode baru" autocomplete="off" disabled>
+        <button type="submit" id="code-add" disabled>Tambah</button>
+      </form>
+      <label class="check"><input id="code-sub" type="checkbox" disabled> Jadikan sub-kode dari kode terpilih</label>
+      <div class="tools" role="toolbar" aria-label="Kelola kode">
+        <button id="cd-edit" type="button">Ubah nama dan warna</button>
+        <button id="cd-move" type="button">Pindah</button>
+        <button id="cd-del" type="button">Hapus</button>
+      </div>
+      <div class="tools" role="toolbar" aria-label="Ekspor">
+        <button id="ex-codes" type="button">Ekspor codebook (CSV)</button>
+        <button id="ex-refs" type="button">Ekspor kutipan (CSV)</button>
+        <button id="ex-codes-x" type="button">Ekspor codebook (XLSX)</button>
+        <button id="ex-refs-x" type="button">Ekspor kutipan (XLSX)</button>
+        <button id="ex-report" type="button">Laporan kutipan (DOCX)</button>
+      </div>
+      <div id="codes" class="codes"></div>
+      <h2>Kutipan</h2>
+      <div id="refs" class="hits"></div>
+      <h2>Konteks kutipan</h2>
+      <div id="ctx" class="ctx" aria-live="polite"></div>
+      <h2>Anotasi</h2>
+      <div id="notes" class="notes"></div>
+      <h2>Memo</h2>
+      <div class="tools"><button id="memo-new" type="button" disabled title="Buka atau buat proyek dulu">Memo baru</button></div>
+      <div id="memos" class="notes"></div>
+    </aside>
+  </main>
+
+  <dialog id="dlg" aria-labelledby="dlg-title">
+    <form id="dlg-form">
+      <h2 id="dlg-title"></h2>
+      <p id="dlg-text"></p>
+      <div id="dlg-fields"></div>
+      <div class="row end">
+        <button type="button" id="dlg-cancel">Batal</button>
+        <button type="submit" id="dlg-ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="hist-dlg" class="wide" aria-labelledby="hist-title">
+    <div class="an-head">
+      <h2 id="hist-title">Riwayat penelitian</h2>
+      <button type="button" id="hist-close">Tutup</button>
+    </div>
+    <p class="hint">Riwayat hanya mencatat perubahan yang berhasil disimpan, dimulai sejak pencatatan diaktifkan pada proyek ini. Isi dokumen, memo, dan anotasi tidak disalin ke riwayat.</p>
+    <form id="hist-form" class="qform">
+      <label>Objek
+        <select id="hist-type">
+          <option value="">Semua objek</option>
+          <option value="code">Kode</option>
+          <option value="coding">Coding</option>
+          <option value="memo">Memo</option>
+          <option value="annotation">Anotasi</option>
+          <option value="case">Kasus</option>
+          <option value="category">Kategori</option>
+          <option value="document">Dokumen</option>
+          <option value="project">Proyek</option>
+        </select>
+      </label>
+      <label>Aktivitas
+        <select id="hist-kind"><option value="">Semua aktivitas</option></select>
+      </label>
+      <label>Cari nama atau ringkasan
+        <input id="hist-text" type="text" autocomplete="off">
+      </label>
+      <button type="submit">Terapkan</button>
+    </form>
+    <p id="hist-msg" class="msg error" role="alert" hidden></p>
+    <div id="hist-list" class="hist-list" aria-live="polite"></div>
+    <div class="row end"><button type="button" id="hist-more" hidden>Muat yang lebih lama</button></div>
+  </dialog>
+
+  <dialog id="an-dlg" class="wide" aria-labelledby="an-title">
+    <div class="an-head">
+      <h2 id="an-title">Analisis</h2>
+      <button type="button" id="an-close">Tutup</button>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Jenis analisis">
+      <button type="button" role="tab" id="tab-matrix" aria-selected="true" aria-controls="pane-matrix">Matriks kode dan dokumen</button>
+      <button type="button" role="tab" id="tab-query" aria-selected="false" aria-controls="pane-query">Query gabungan</button>
+      <button type="button" role="tab" id="tab-tree" aria-selected="false" aria-controls="pane-tree">Pohon kata</button>
+      <button type="button" role="tab" id="tab-fw" aria-selected="false" aria-controls="pane-fw">Framework Matrix</button>
+    </div>
+    <p id="an-msg" class="msg error" role="alert" hidden></p>
+
+    <section id="pane-matrix" role="tabpanel" aria-labelledby="tab-matrix">
+      <div class="tools">
+        <label class="inline"><input type="checkbox" id="mx-children"> Sertakan sub-kode</label>
+        <button type="button" id="mx-run" class="primary">Tampilkan</button>
+        <button type="button" id="mx-xlsx" disabled>Ekspor XLSX</button>
+        <button type="button" id="mx-csv" disabled>Ekspor CSV</button>
+      </div>
+      <div id="mx-out" class="an-out"></div>
+    </section>
+
+    <section id="pane-query" role="tabpanel" aria-labelledby="tab-query" hidden>
+      <div class="qform">
+        <label>Kode A <select id="q-a"></select></label>
+        <label>Jenis query
+          <select id="q-op">
+            <option value="both">A dan B (teks yang beririsan)</option>
+            <option value="near">A dekat B</option>
+            <option value="without">A tanpa B</option>
+          </select>
+        </label>
+        <label>Kode B <select id="q-b"></select></label>
+        <label id="q-dist-wrap" hidden>Jarak maksimal (karakter) <input type="number" id="q-dist" min="0" max="100000" value="100"></label>
+        <button type="button" id="q-run" class="primary">Jalankan</button>
+      </div>
+      <p class="hint">Sub-kode ikut dihitung. A dan B memberi kutipan A yang beririsan dengan B. A dekat B memberi kutipan A yang jaraknya dari B tidak melebihi batas. A tanpa B memberi kutipan A yang tidak beririsan dengan B.</p>
+      <div id="q-out" class="an-out"></div>
+    </section>
+
+    <section id="pane-tree" role="tabpanel" aria-labelledby="tab-tree" hidden>
+      <form id="t-form" class="qform">
+        <label>Kata <input type="text" id="t-word" autocomplete="off"></label>
+        <label>Cakupan <select id="t-doc"></select></label>
+        <button type="submit" class="primary">Buat pohon</button>
+      </form>
+      <div id="t-out" class="an-out"></div>
+    </section>
+
+    <section id="pane-fw" role="tabpanel" aria-labelledby="tab-fw" hidden>
+      <div class="qform">
+        <label>Kategori kasus <select id="fw-cat"></select></label>
+        <label>Urutan baris
+          <select id="fw-sort">
+            <option value="name">Nama kasus</option>
+            <option value="total">Jumlah kutipan terbanyak</option>
+          </select>
+        </label>
+        <label class="inline"><input type="checkbox" id="fw-children"> Sertakan sub-kode</label>
+        <label class="inline"><input type="checkbox" id="fw-unassigned" checked> Baris dokumen tanpa kasus</label>
+      </div>
+      <div class="fw-pick">
+        <fieldset><legend>Kode (kolom)</legend><div id="fw-codes" class="fw-list"></div></fieldset>
+        <fieldset><legend>Kasus (baris, kosong = semua)</legend><div id="fw-cases" class="fw-list"></div></fieldset>
+      </div>
+      <div class="tools">
+        <button type="button" id="fw-run" class="primary">Tampilkan</button>
+        <button type="button" id="fw-xlsx" disabled>Ekspor XLSX</button>
+        <button type="button" id="fw-csv" disabled>Ekspor CSV</button>
+      </div>
+      <p class="hint">Setiap sel berisi kutipan dari semua dokumen milik kasus itu. Klik sel untuk melihat kutipannya, lalu klik kutipan untuk membuka dokumen sumber. "tanpa dok." berarti kasus belum punya dokumen. Angka 0 berarti ada dokumen tetapi tidak ada kutipan.</p>
+      <div id="fw-out" class="an-out fw-out"></div>
+      <div id="fw-detail" class="fw-detail" aria-live="polite"></div>
+    </section>
+  </dialog>
+
+  <script src="logic.js"></script>
+  <script src="app.js"></script>
+  <script src="analysis.js"></script>
+  <script src="history.js"></script>
+  <script src="classification.js"></script>
+  <script src="framework.js"></script>
+</body>
+</html>
