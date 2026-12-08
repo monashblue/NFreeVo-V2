@@ -43,9 +43,12 @@ Tombol **Analisis** membuka tiga alat:
 Codebook dan kutipan bisa diekspor ke CSV dan XLSX. Kutipan juga ke laporan DOCX. Matriks ke CSV dan XLSX. Buka CSV di Excel lewat Data, From Text/CSV, bila hurufnya tampak aneh.
 
 ## Keamanan data
-- Sebelum menghapus kode, folder, atau anotasi, NFreeVo membuat cadangan `nama.qdaproj.<waktu>.bak` di folder yang sama. Hanya 20 yang terbaru disimpan. Untuk memulihkan, ganti nama cadangan menjadi `.qdaproj`.
+- Sebelum menghapus kode, folder, atau anotasi, NFreeVo membuat cadangan `nama.qdaproj.<waktu>.bak` di folder yang sama. Hanya 20 yang terbaru disimpan.
 - Saat proyek dibuka ada berkas `nama.qdaproj.lock`. Jika NFreeVo tertutup paksa dan proyek menolak dibuka, pastikan tidak ada jendela NFreeVo lain, lalu hapus berkas `.lock` itu.
 - Salin berkas `.qdaproj` ke tempat lain secara berkala. Itu satu-satunya berkas data.
+- Proyek adalah basis data SQLite lokal. Saat proyek lama ditingkatkan, aplikasi membuat cadangan sebelum migrasi skema.
+- Untuk memulihkan cadangan, tutup aplikasi, salin berkas `.qdaproj.<waktu>.bak` ke berkas baru dengan akhiran `.qdaproj` (jangan menimpa proyek asli), lalu buka salinan itu dari aplikasi.
+- Migrasi otomatis mencakup skema proyek NFreeVo versi 1 sampai 6. Dukungan proyek Python v0.9.0 belum dinyatakan teruji tanpa fixture proyek lama.
 
 ## Framework Matrix
 
@@ -54,3 +57,13 @@ Buka Analisis, lalu tab Framework Matrix. Centang kode yang jadi kolom. Kosongka
 Setiap sel berisi jumlah kutipan dari semua dokumen milik kasus itu. Klik angka untuk melihat kutipannya, lalu klik kutipan untuk membuka dokumen sumber. "tanpa dok." berarti kasus belum punya dokumen. Angka 0 berarti ada dokumen tetapi tidak ada kutipan. Ekspor XLSX atau CSV menyimpan isi kutipan beserta nama dokumen dan posisinya, dan filter yang dipakai ditulis di bawah tabel.
 
 Untuk menulis ringkasan sebuah sel, klik angkanya, tulis di kotak Ringkasan, lalu Simpan ringkasan. Kutipan asli tetap ada di bawahnya. Sel berringkasan bergaris bawah tebal, dan ringkasan ikut diekspor.
+
+## Analisis lanjutan (M5)
+
+Buka Analisis, lalu pilih tab:
+
+- **Query lanjutan**: pilih kode awal, tambahkan langkah (DAN, ATAU, KECUALI, DEKAT), lalu Jalankan. Langkah dihitung dari atas ke bawah. Isi nama dan Simpan query untuk menyimpan definisinya. Hasil tidak disimpan, query dijalankan ulang terhadap coding terbaru. Jika kode di dalam query dihapus, daftar query tersimpan menandainya.
+- **Perbandingan**: bandingkan jumlah rujukan coding menurut kasus, dokumen, atau nilai atribut kasus. Klik angka untuk melihat kutipannya.
+- **Pola kode**: lihat pasangan kode yang muncul di dokumen yang sama. Angkanya menghitung kemunculan, bukan kekuatan hubungan.
+
+Filter atribut dan filter dokumen membatasi ketiga tab itu. Definisi lengkap ada di `docs/M5_ADVANCED_ANALYSIS.md`.

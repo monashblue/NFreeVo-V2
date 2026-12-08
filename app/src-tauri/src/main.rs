@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use nfreevo_store::coding::CodingUndoManager;
 use nfreevo_store::db::{connect_db, upgrade_project, ProjectLock};
 use nfreevo_store::project::{create_project, update_project_properties, validate_project};
-use nfreevo_store::{analysis, annotations, cases, classification, codebook, documents, folders, view};
+use nfreevo_store::{advanced, analysis, annotations, cases, classification, codebook, documents, folders, view};
 use nfreevo_store::rusqlite::Connection;
 use serde_json::Value;
 use tauri::{Manager, RunEvent, State};
@@ -364,6 +364,47 @@ fn query_run(app: State<App>, op: String, code_a: i64, code_b: i64, distance: i6
 }
 
 #[tauri::command]
+fn expression_run(app: State<App>, request: Value) -> Reply {
+    with(&app, |s| view::expression_json(&s.conn, &request))
+}
+
+#[tauri::command]
+fn compare_run(app: State<App>, request: Value) -> Reply {
+    with(&app, |s| advanced::compare(&s.conn, &request))
+}
+
+#[tauri::command]
+fn compare_excerpts(app: State<App>, request: Value) -> Reply {
+    with(&app, |s| view::excerpts_json(&s.conn, &request))
+}
+
+#[tauri::command]
+fn pattern_run(app: State<App>, request: Value) -> Reply {
+    with(&app, |s| advanced::co_occurrence(&s.conn, &request))
+}
+
+#[tauri::command]
+fn saved_query_list(app: State<App>) -> Reply {
+    with(&app, |s| advanced::list_saved(&s.conn))
+}
+
+#[tauri::command]
+fn saved_query_save(app: State<App>, query_id: Option<i64>, name: String, description: String, definition: Value) -> Reply {
+    with(&app, |s| advanced::save_query(&s.conn, query_id, &name, &description, &definition)).map(Value::from)
+}
+
+#[tauri::command]
+fn saved_query_delete(app: State<App>, query_id: i64) -> Reply {
+    with(&app, |s| advanced::delete_saved(&s.conn, query_id))?;
+    Ok(Value::Null)
+}
+
+#[tauri::command]
+fn saved_query_run(app: State<App>, query_id: i64) -> Reply {
+    with(&app, |s| view::saved_run_json(&s.conn, query_id))
+}
+
+#[tauri::command]
 fn word_tree(app: State<App>, word: String, document_id: Option<i64>) -> Reply {
     with(&app, |s| view::word_tree_json(&s.conn, &word, document_id))
 }
@@ -410,7 +451,8 @@ fn main() {
             case_new, case_update, case_delete, case_assign, category_new, category_update, category_move, category_delete,
             category_set_case, category_set_document, category_filter, attribute_new, attribute_rename, attribute_delete,
             matrix, framework, framework_cell, framework_summary_set, export_framework, query_run, word_tree, export_matrix, frequency, stopword_add, stopword_remove,
-            project_update, coding_context, history_list
+            project_update, coding_context, history_list,
+            expression_run, compare_run, compare_excerpts, pattern_run, saved_query_list, saved_query_save, saved_query_delete, saved_query_run
         ])
         .build(tauri::generate_context!())
         .expect("NFreeVo gagal dimulai");

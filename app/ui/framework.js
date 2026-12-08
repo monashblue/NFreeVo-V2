@@ -275,11 +275,13 @@
 
     const ensureRowVisible = (r) => {
       const maxScroll = Math.max(0, box.scrollHeight - box.clientHeight);
-      const rowTop = r * rowH;
-      const minTop = Math.max(0, thead.offsetHeight + (r + 1) * rowH - box.clientHeight);
-      if (box.scrollTop > rowTop) box.scrollTop = rowTop;
-      else if (box.scrollTop < minTop && minTop <= rowTop) box.scrollTop = Math.min(maxScroll, minTop);
-      else if (n > WINDOW_AT && (r < from || r >= to)) box.scrollTop = Math.min(maxScroll, rowTop);
+      const headerHeight = thead.offsetHeight;
+      const rowTop = headerHeight + r * rowH;
+      const rowBottom = rowTop + rowH;
+      if (r === 0) box.scrollTop = 0;
+      else if (rowTop < box.scrollTop) box.scrollTop = Math.max(0, rowTop - headerHeight);
+      else if (rowBottom > box.scrollTop + box.clientHeight) box.scrollTop = Math.min(maxScroll, rowBottom - box.clientHeight);
+      else if (n > WINDOW_AT && (r < from || r >= to)) box.scrollTop = Math.min(maxScroll, Math.max(0, rowTop - headerHeight));
       paint(r);
     };
 

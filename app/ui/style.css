@@ -201,3 +201,21 @@ label.inline { flex-direction: row; align-items: center; color: var(--ink); }
 .fw-out td button.has-sum { border-bottom: 3px solid var(--accent); }
 .fw-detail textarea { width: 100%; min-height: 4.5em; box-sizing: border-box; }
 .fw-detail .sum-tools { display: flex; gap: 8px; align-items: center; margin: 4px 0 10px; }
+
+.codepick { max-height: 160px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 6px; display: flex; flex-direction: column; gap: 2px; min-width: 220px; }
+.codepick label.inline { flex-direction: row; align-items: center; color: inherit; }
+.step-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 6px; }
+.saved-q { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; margin: 0 0 6px; }
+.saved-q .tools { margin: 4px 0 0; }
+.an-out td button { min-height: 26px; padding: 0 8px; font-size: 13px; }
+
+/* M6: visualisasi distribusi rujukan kode */
+.viz-chart { margin: 12px 0 16px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.viz-chart h3 { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
+.viz-bars { display: flex; flex-direction: column; gap: 7px; }
+.viz-row { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(80px, 2fr) auto; gap: 10px; align-items: center; }
+.viz-label { min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.viz-track { height: 12px; overflow: hidden; border-radius: 2px; background: var(--bg); border: 1px solid var(--border); }
+.viz-fill { display: block; height: 100%; background: var(--accent); }
+.viz-value { min-width: 42px; min-height: 28px; padding: 0 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { .viz-row { grid-template-columns: minmax(90px, 1fr) minmax(50px, 1fr) auto; gap: 6px; } }

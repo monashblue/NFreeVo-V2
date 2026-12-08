@@ -36,6 +36,11 @@ pub fn both(a: &[Interval], b: &[Interval]) -> Vec<Interval> {
     merge_intervals(shared)
 }
 
+/// A or B: every stretch carried by either code, joined where ranges overlap or touch.
+pub fn either(a: &[Interval], b: &[Interval]) -> Vec<Interval> {
+    merge_intervals(a.iter().chain(b.iter()).copied())
+}
+
 /// A near B: whole A ranges that lie within `distance` characters of some B range.
 pub fn near(a: &[Interval], b: &[Interval], distance: i64) -> Vec<Interval> {
     sorted_unique(a.iter().copied().filter(|&x| b.iter().any(|&y| gap(x, y) <= distance)).collect())
@@ -74,5 +79,12 @@ mod tests {
         assert_eq!(without(&a, &[(4, 11)]), vec![(20, 25)]);
         assert_eq!(without(&a, &[(5, 10)]), vec![(0, 5), (10, 15), (20, 25)]);
         assert_eq!(without(&a, &[]), a.to_vec());
+    }
+
+    #[test]
+    fn either_joins_overlapping_and_touching_ranges() {
+        assert_eq!(either(&[(0, 5), (20, 25)], &[(5, 8), (22, 30)]), vec![(0, 8), (20, 30)]);
+        assert_eq!(either(&[], &[]), Vec::<Interval>::new());
+        assert_eq!(either(&[(3, 4)], &[]), vec![(3, 4)]);
     }
 }

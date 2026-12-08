@@ -118,7 +118,29 @@
     return m[1] === "d" ? { documentId: Number(m[2]), codeId: null } : { documentId: null, codeId: Number(m[2]) };
   }
 
-  const api = { segments, stripeCodeIds, orderTree, locate, createLocator, descendantIds, memoValue, memoTarget };
+  // M5 query builder: a chain "A op B op C" folds to the left into the expression tree the backend reads.
+  function chainToExpr(steps) {
+    let e = { t: "code", id: steps[0].code };
+    for (const s of steps.slice(1)) {
+      e = { t: s.op, a: e, b: { t: "code", id: s.code } };
+      if (s.op === "near") e.distance = s.distance;
+    }
+    return e;
+  }
+  // Inverse of chainToExpr. Returns null for trees the chain builder cannot show (right-hand operands that are not a single code).
+  function exprToChain(e) {
+    const rest = [];
+    let cur = e;
+    while (cur && cur.t !== "code") {
+      if (!cur.b || cur.b.t !== "code") return null;
+      rest.push({ op: cur.t, code: cur.b.id, distance: cur.distance || 0 });
+      cur = cur.a;
+    }
+    if (!cur || cur.t !== "code") return null;
+    return [{ code: cur.id }, ...rest.reverse()];
+  }
+
+  const api = { chainToExpr, exprToChain, segments, stripeCodeIds, orderTree, locate, createLocator, descendantIds, memoValue, memoTarget };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.NFV = api;
 })(typeof window !== "undefined" ? window : globalThis);

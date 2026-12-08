@@ -50,12 +50,13 @@ fn decode_cp1252(raw: &[u8]) -> Result<String, TxtError> {
 fn decode_utf16(raw: &[u8]) -> Result<String, TxtError> {
     let little = raw.starts_with(&[0xFF, 0xFE]);
     let body = &raw[2..];
-    if body.len() % 2 != 0 {
+    let (pairs, remainder) = body.as_chunks::<2>();
+    if !remainder.is_empty() {
         return Err(TxtError::InvalidUtf16);
     }
-    let units = body.chunks_exact(2).map(|p| {
-        if little { u16::from_le_bytes([p[0], p[1]]) } else { u16::from_be_bytes([p[0], p[1]]) }
-    });
+    let units = pairs
+        .iter()
+        .map(|pair| if little { u16::from_le_bytes(*pair) } else { u16::from_be_bytes(*pair) });
     char::decode_utf16(units).collect::<Result<String, _>>().map_err(|_| TxtError::InvalidUtf16)
 }
 

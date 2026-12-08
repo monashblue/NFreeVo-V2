@@ -276,8 +276,8 @@ pub fn search(conn: &Connection, query: &str) -> Result<Value> {
     let mut maps: HashMap<i64, OffsetMap> = HashMap::new();
     let mut out = Vec::new();
     for h in search_documents(conn, query.trim(), None, false, SEARCH_LIMIT)? {
-        if !maps.contains_key(&h.document_id) {
-            maps.insert(h.document_id, OffsetMap::new(&get_content(conn, h.document_id)?));
+        if let std::collections::hash_map::Entry::Vacant(e) = maps.entry(h.document_id) {
+            e.insert(OffsetMap::new(&get_content(conn, h.document_id)?));
         }
         let map = &maps[&h.document_id];
         out.push(json!({
@@ -413,8 +413,8 @@ pub fn query_json(conn: &Connection, op: &str, code_a: i64, code_b: i64, distanc
     let mut maps: HashMap<i64, OffsetMap> = HashMap::new();
     let mut hits = Vec::new();
     for h in &result.hits {
-        if !maps.contains_key(&h.document_id) {
-            maps.insert(h.document_id, OffsetMap::new(&get_content(conn, h.document_id)?));
+        if let std::collections::hash_map::Entry::Vacant(e) = maps.entry(h.document_id) {
+            e.insert(OffsetMap::new(&get_content(conn, h.document_id)?));
         }
         let map = &maps[&h.document_id];
         hits.push(json!({
@@ -671,4 +671,46 @@ pub fn framework_cell_json(conn: &Connection, case_id: Option<i64>, code_id: i64
         "summary": detail.summary,
         "excerpts": excerpts,
     }))
+}
+
+// ---------- M5 advanced analysis ----------
+
+fn hits_json(conn: &Connection, result: &crate::query::QueryResult) -> Result<Vec<Value>> {
+    let mut maps: HashMap<i64, OffsetMap> = HashMap::new();
+    let mut hits = Vec::new();
+    for h in &result.hits {
+        if let std::collections::hash_map::Entry::Vacant(e) = maps.entry(h.document_id) {
+            e.insert(OffsetMap::new(&get_content(conn, h.document_id)?));
+        }
+        let map = &maps[&h.document_id];
+        hits.push(json!({
+            "documentId": h.document_id, "documentName": h.document_name, "quote": h.quote,
+            "start": to_u16(map, h.start_index)?, "end": to_u16(map, h.end_index)?,
+        }));
+    }
+    Ok(hits)
+}
+
+/// `request` is a definition: `{expr, scope}`. Used for both ad hoc and saved queries.
+pub fn expression_json(conn: &Connection, request: &Value) -> Result<Value> {
+    let (result, summary) = crate::advanced::evaluate_definition(conn, request)?;
+    Ok(json!({ "hits": hits_json(conn, &result)?, "total": result.total, "summary": summary }))
+}
+
+pub fn saved_run_json(conn: &Connection, query_id: i64) -> Result<Value> {
+    expression_json(conn, &crate::advanced::saved_definition(conn, query_id)?)
+}
+
+pub fn excerpts_json(conn: &Connection, request: &Value) -> Result<Value> {
+    let ids: Vec<i64> = match request.get("documentIds").and_then(Value::as_array) {
+        Some(a) => a.iter().filter_map(Value::as_i64).collect(),
+        None => return invalid("Daftar dokumen tidak valid."),
+    };
+    let code_id = match request.get("codeId").and_then(Value::as_i64) {
+        Some(id) => id,
+        None => return invalid("Kode tidak valid."),
+    };
+    let include = request.get("includeChildren").and_then(Value::as_bool).unwrap_or(false);
+    let result = crate::advanced::excerpts(conn, &ids, code_id, include)?;
+    Ok(json!({ "hits": hits_json(conn, &result)?, "total": result.total }))
 }

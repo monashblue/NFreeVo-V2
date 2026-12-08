@@ -19,9 +19,9 @@ pub fn word_frequency<S: AsRef<str>>(text: &str, stopwords: &[S], limit: usize) 
         }
     };
     while let Some(c) = chars.next() {
-        if c.is_alphanumeric() {
-            word.push(c);
-        } else if c == '-' && !word.is_empty() && chars.peek().is_some_and(|n| n.is_alphanumeric()) {
+        if c.is_alphanumeric()
+            || (c == '-' && !word.is_empty() && chars.peek().is_some_and(|n| n.is_alphanumeric()))
+        {
             word.push(c);
         } else {
             flush(&mut word);

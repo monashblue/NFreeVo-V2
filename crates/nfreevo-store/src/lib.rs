@@ -3,6 +3,7 @@
 //! Every function takes a `&Connection` from [`db::connect_db`]. Offsets are
 //! code points, as stored in the database.
 
+pub mod advanced;
 pub mod analysis;
 pub mod cases;
 pub mod classification;

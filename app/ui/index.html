@@ -180,6 +180,9 @@
       <button type="button" role="tab" id="tab-query" aria-selected="false" aria-controls="pane-query">Query gabungan</button>
       <button type="button" role="tab" id="tab-tree" aria-selected="false" aria-controls="pane-tree">Pohon kata</button>
       <button type="button" role="tab" id="tab-fw" aria-selected="false" aria-controls="pane-fw">Framework Matrix</button>
+      <button type="button" role="tab" id="tab-bq" aria-selected="false" aria-controls="pane-bq">Query lanjutan</button>
+      <button type="button" role="tab" id="tab-cmp" aria-selected="false" aria-controls="pane-cmp">Perbandingan</button>
+      <button type="button" role="tab" id="tab-pat" aria-selected="false" aria-controls="pane-pat">Pola kode</button>
     </div>
     <p id="an-msg" class="msg error" role="alert" hidden></p>
 
@@ -245,6 +248,9 @@
       <div id="fw-out" class="an-out fw-out"></div>
       <div id="fw-detail" class="fw-detail" aria-live="polite"></div>
     </section>
+      <section id="pane-bq" role="tabpanel" aria-labelledby="tab-bq" hidden></section>
+    <section id="pane-cmp" role="tabpanel" aria-labelledby="tab-cmp" hidden></section>
+    <section id="pane-pat" role="tabpanel" aria-labelledby="tab-pat" hidden></section>
   </dialog>
 
   <script src="logic.js"></script>
@@ -253,5 +259,6 @@
   <script src="history.js"></script>
   <script src="classification.js"></script>
   <script src="framework.js"></script>
+  <script src="advanced.js"></script>
 </body>
 </html>

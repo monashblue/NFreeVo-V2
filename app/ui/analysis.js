@@ -3,7 +3,7 @@
   const { save } = window.__TAURI__.dialog;
   const { $, el, st, goTo, snippetButton, shorten } = window.NFV_UI;
   const dlg = $("an-dlg");
-  const TABS = ["matrix", "query", "tree", "fw"];
+  const TABS = ["matrix", "query", "tree", "fw", "bq", "cmp", "pat"];
   let shownWithChildren = false;
 
   function fail(text) {
